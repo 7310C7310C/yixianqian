@@ -1,12 +1,8 @@
 package httpserver
 
 import (
-	"context"
 	"errors"
-	"fmt"
 	"net/http"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/7310C7310C/yixianqian/internal/auth"
@@ -29,34 +25,6 @@ func registerSocial(a *App, mux *http.ServeMux) {
 
 // socialAccountState applies the v1 account gates. active=true is the stricter
 // "single user may interact" gate; active=false is the browse gate.
-func (a *App) socialViewerAPI(w http.ResponseWriter, r *http.Request, user db.User) (db.SocialViewer, bool) {
-	viewer, err := a.db.GetSocialViewer(r.Context(), user.ID)
-	if errors.Is(err, db.ErrNotFound) {
-		writeAPIError(w, http.StatusForbidden, "account_unavailable", "账号目前无法使用，请联络管理员。")
-		return db.SocialViewer{}, false
-	}
-	if err != nil {
-		a.logger(r).Error("load social viewer failed", "error", err, "user_id", user.ID)
-		writeAPIError(w, http.StatusInternalServerError, "internal_error", "暂时无法处理，请稍后再试。")
-		return db.SocialViewer{}, false
-	}
-	return viewer, true
-}
-
-func (a *App) socialViewerHTML(w http.ResponseWriter, r *http.Request, user db.User) (db.SocialViewer, bool) {
-	viewer, err := a.db.GetSocialViewer(r.Context(), user.ID)
-	if errors.Is(err, db.ErrNotFound) {
-		a.renderError(w, r, http.StatusForbidden, "无法使用", "账号目前无法使用，请联络管理员。")
-		return db.SocialViewer{}, false
-	}
-	if err != nil {
-		a.logger(r).Error("load social viewer failed", "error", err, "user_id", user.ID)
-		a.renderError(w, r, http.StatusInternalServerError, "暂时无法处理", "请稍后再试。")
-		return db.SocialViewer{}, false
-	}
-	return viewer, true
-}
-
 func socialAccountState(u db.SocialViewer, active bool) (code, message string, ok bool) {
 	if u.Status != "active" {
 		return "account_disabled", "账号已停用，请联络管理员。", false
@@ -84,65 +52,6 @@ func socialAccountState(u db.SocialViewer, active bool) (code, message string, o
 	default:
 		return "account_unavailable", "账号目前无法使用，请联络管理员。", false
 	}
-}
-
-func (a *App) socialAPIGate(w http.ResponseWriter, r *http.Request, u db.SocialViewer, active bool) bool {
-	code, message, ok := socialAccountState(u, active)
-	if !ok {
-		writeAPIError(w, http.StatusForbidden, code, message)
-		return false
-	}
-	return true
-}
-
-func (a *App) socialHTMLGate(w http.ResponseWriter, r *http.Request, u db.SocialViewer, active bool) bool {
-	code, message, ok := socialAccountState(u, active)
-	if !ok {
-		_ = code
-		a.renderError(w, r, http.StatusForbidden, "无法使用", message)
-		return false
-	}
-	return true
-}
-
-func (a *App) socialRateLimit(w http.ResponseWriter, r *http.Request, u db.SocialViewer,
-	limiter *auth.Limiter, prefix string, api bool) bool {
-	ok, retry := limiter.Allow(fmt.Sprintf("%s:%d", prefix, u.ID))
-	if ok {
-		return true
-	}
-	w.Header().Set("Retry-After", retryAfterSeconds(int(retry.Seconds())+1))
-	if api {
-		writeAPIError(w, http.StatusTooManyRequests, "rate_limited", "操作过于频繁，请稍后再试。")
-	} else {
-		a.renderError(w, r, http.StatusTooManyRequests, "操作过于频繁", "请稍后再试。")
-	}
-	return false
-}
-
-func (a *App) socialAPICSRF(w http.ResponseWriter, r *http.Request) bool {
-	if !a.headerCSRFValid(r) {
-		writeAPIError(w, http.StatusForbidden, "csrf_failed", "缺少或无效的 CSRF token。")
-		return false
-	}
-	return true
-}
-
-func (a *App) resolveSocialTarget(ctx context.Context, targetID int64, legacyOpenID string) (db.SocialProfile, error) {
-	if targetID > 0 {
-		return a.db.GetSocialProfile(ctx, targetID)
-	}
-	if openID := strings.TrimSpace(legacyOpenID); openID != "" {
-		p, err := a.db.GetSocialProfileByLegacyOpenID(ctx, openID)
-		if err == nil || !errors.Is(err, db.ErrNotFound) {
-			return p, err
-		}
-		if id, parseErr := strconv.ParseInt(openID, 10, 64); parseErr == nil && id > 0 {
-			return a.db.GetSocialProfile(ctx, id)
-		}
-		return db.SocialProfile{}, err
-	}
-	return db.SocialProfile{}, db.ErrNotFound
 }
 
 func (a *App) handleCardPhoto(w http.ResponseWriter, r *http.Request) {

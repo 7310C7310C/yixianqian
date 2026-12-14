@@ -268,11 +268,3 @@ func notifyUserTx(ctx context.Context, tx pgx.Tx, userID int64) error {
 	}
 	return nil
 }
-
-func (d *DB) notifyUser(ctx context.Context, userID int64) error {
-	if _, err := d.pool.Exec(ctx, "SELECT pg_notify($1, $2)", NotificationChannel,
-		strconv.FormatInt(userID, 10)); err != nil {
-		return fmt.Errorf("db: notify notification: %w", err)
-	}
-	return nil
-}
