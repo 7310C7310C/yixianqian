@@ -389,6 +389,7 @@ sources: []
 | `cmd/thumbwarm` | main | Command thumbwarm 预热缩略图磁盘缓存：把 media 表里所有 thumb 从 R2 拉到 |
 | `cmd/token` | main | Command token issues a one-time activation URL for an existing user or for a |
 | `deploy` | — | — |
+| `internal/activityview` | activityview | — |
 | `internal/assetversion` | assetversion | Package assetversion derives the cache-busting version for embedded static |
 | `internal/auth` | auth | — |
 | `internal/config` | config | Package config is the single entry point for environment configuration. |

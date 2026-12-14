@@ -1,7 +1,8 @@
-package httpserver
+package activityview
 
 import (
 	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -9,10 +10,8 @@ import (
 	"github.com/7310C7310C/yixianqian/internal/db"
 )
 
-func activityViewTimePtr(t time.Time) *time.Time { return &t }
-
 func TestBuildActivityViewDerivesEndedStatus(t *testing.T) {
-	now := time.Date(2026, 10, 27, 20, 0, 0, 0, activityTimeZone)
+	now := time.Date(2026, 10, 27, 20, 0, 0, 0, TimeZone)
 	past := now.Add(-time.Minute)
 	future := now.Add(time.Minute)
 
@@ -35,7 +34,7 @@ func TestBuildActivityViewDerivesEndedStatus(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			view := buildActivityView(db.Activity{
+			view := BuildActivityView(db.Activity{
 				ID: 1, ActivityNo: "A-TEST", Status: tc.status, MaxSignup: 10, EndAt: tc.endAt,
 			}, now)
 			if view.Status != tc.wantStatus {
@@ -52,15 +51,15 @@ func TestBuildActivityViewDerivesEndedStatus(t *testing.T) {
 }
 
 func TestApplySignupToViewClearsCapabilitiesAfterEnd(t *testing.T) {
-	now := time.Date(2026, 10, 27, 20, 0, 0, 0, activityTimeZone)
+	now := time.Date(2026, 10, 27, 20, 0, 0, 0, TimeZone)
 	past := now.Add(-time.Hour)
 	future := now.Add(time.Hour)
 
-	ended := buildActivityView(db.Activity{
+	ended := BuildActivityView(db.Activity{
 		ID: 1, ActivityNo: "A-ENDED", Status: db.ActivityStatusOpen, MaxSignup: 10,
 		CurrentSignup: 1, SigninEnabled: true, SigninCode: "0123", StartAt: &past, EndAt: &past,
 	}, now)
-	applySignupToView(&ended, db.SignupStatusSigned, "")
+	ApplySignupToView(&ended, db.SignupStatusSigned, "")
 	if ended.Status != db.ActivityStatusFinished {
 		t.Fatalf("ended status = %q", ended.Status)
 	}
@@ -69,11 +68,11 @@ func TestApplySignupToViewClearsCapabilitiesAfterEnd(t *testing.T) {
 			ended.CanSignup, ended.CanCancel, ended.CanSelfSignin)
 	}
 
-	live := buildActivityView(db.Activity{
+	live := BuildActivityView(db.Activity{
 		ID: 2, ActivityNo: "A-LIVE", Status: db.ActivityStatusOpen, MaxSignup: 10,
 		CurrentSignup: 1, SigninEnabled: true, SigninCode: "0123", StartAt: &past, EndAt: &future,
 	}, now)
-	applySignupToView(&live, db.SignupStatusSigned, "")
+	ApplySignupToView(&live, db.SignupStatusSigned, "")
 	if !live.CanCancel || live.CanSignup {
 		t.Fatalf("live signup capabilities = signup:%v cancel:%v", live.CanSignup, live.CanCancel)
 	}
@@ -83,7 +82,7 @@ func TestApplySignupToViewClearsCapabilitiesAfterEnd(t *testing.T) {
 }
 
 func TestCanSelfSigninBoundaries(t *testing.T) {
-	now := time.Date(2026, 10, 27, 20, 0, 0, 0, activityTimeZone)
+	now := time.Date(2026, 10, 27, 20, 0, 0, 0, TimeZone)
 	past := now.Add(-time.Hour)
 	future := now.Add(time.Hour)
 
@@ -117,12 +116,12 @@ func TestCanSelfSigninBoundaries(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			view := buildActivityView(db.Activity{
+			view := BuildActivityView(db.Activity{
 				ID: 1, ActivityNo: "A-TEST", Status: tc.status, MaxSignup: 10,
 				SigninEnabled: tc.signin, SigninCode: "0123", StartAt: tc.startAt, EndAt: tc.endAt,
 			}, now)
 			if tc.applySig {
-				applySignupToView(&view, tc.signup, tc.attendance)
+				ApplySignupToView(&view, tc.signup, tc.attendance)
 			}
 			if view.CanSelfSignin != tc.want {
 				t.Fatalf("can_self_signin = %v, want %v (status=%q)", view.CanSelfSignin, tc.want, view.Status)
@@ -135,11 +134,11 @@ func TestCanSelfSigninBoundaries(t *testing.T) {
 	// non-4-digit code. Self sign-in can never succeed in those states, so the
 	// capability must stay false.
 	for _, code := range []string{"", "12", "12345", "abcd"} {
-		noCode := buildActivityView(db.Activity{
+		noCode := BuildActivityView(db.Activity{
 			ID: 9, ActivityNo: "A-NO-CODE", Status: db.ActivityStatusOpen, MaxSignup: 10,
 			SigninEnabled: true, SigninCode: code, StartAt: &past, EndAt: &future,
 		}, now)
-		applySignupToView(&noCode, db.SignupStatusSigned, "")
+		ApplySignupToView(&noCode, db.SignupStatusSigned, "")
 		if noCode.CanSelfSignin {
 			t.Fatalf("activity with sign-in code %q must not advertise self sign-in", code)
 		}
@@ -149,22 +148,22 @@ func TestCanSelfSigninBoundaries(t *testing.T) {
 // A view built without a request clock (for example a grouping result literal)
 // must never advertise self sign-in.
 func TestCanSelfSigninRequiresObservedClock(t *testing.T) {
-	start := time.Date(2026, 10, 27, 18, 0, 0, 0, activityTimeZone)
+	start := time.Date(2026, 10, 27, 18, 0, 0, 0, TimeZone)
 	end := start.Add(time.Hour)
 	view := ActivityView{
 		SigninEnabled: true, MySignup: true, Status: db.ActivityStatusOpen,
 		StartsAt: &start, EndsAt: &end,
 	}
-	if view.selfSigninAllowed() {
+	if view.SelfSigninAllowed() {
 		t.Fatal("zero observedAt must not allow self sign-in")
 	}
 }
 
 // ActivityView JSON keeps the capability field and never leaks the raw times.
 func TestActivityViewJSONFields(t *testing.T) {
-	now := time.Date(2026, 10, 27, 20, 0, 0, 0, activityTimeZone)
+	now := time.Date(2026, 10, 27, 20, 0, 0, 0, TimeZone)
 	end := now.Add(time.Hour)
-	view := buildActivityView(db.Activity{
+	view := BuildActivityView(db.Activity{
 		ID: 1, ActivityNo: "A-JSON", Status: db.ActivityStatusOpen,
 		SigninEnabled: true, EndAt: &end,
 	}, now)
@@ -186,7 +185,7 @@ func TestActivityViewJSONFields(t *testing.T) {
 // Ended activities close the user-side grouping / one-to-one entries while the
 // stored DB flags stay untouched for the admin console.
 func TestEndedActivityClosesUserMatchingEntries(t *testing.T) {
-	now := time.Date(2026, 10, 27, 20, 0, 0, 0, activityTimeZone)
+	now := time.Date(2026, 10, 27, 20, 0, 0, 0, TimeZone)
 	past := now.Add(-time.Minute)
 	future := now.Add(time.Minute)
 	cases := []struct {
@@ -206,7 +205,7 @@ func TestEndedActivityClosesUserMatchingEntries(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			view := buildActivityView(db.Activity{
+			view := BuildActivityView(db.Activity{
 				ID: 1, ActivityNo: "A-TEST", Status: tc.status,
 				GroupEnabled: true, OnetooneEnabled: true, EndAt: tc.endAt,
 			}, now)
@@ -215,5 +214,34 @@ func TestEndedActivityClosesUserMatchingEntries(t *testing.T) {
 					view.GroupEnabled, view.OnetooneEnabled, tc.wantGroup, tc.wantOneto1)
 			}
 		})
+	}
+}
+
+func TestActivityErrorCodeMapping(t *testing.T) {
+	cases := []struct {
+		err    error
+		status int
+		code   string
+	}{
+		{db.ErrActivityNotFound, http.StatusNotFound, "activity_not_found"},
+		{db.ErrActivityFull, http.StatusConflict, "activity_full"},
+		{db.ErrAlreadySignedUp, http.StatusConflict, "already_signed_up"},
+		{db.ErrNotSignedUp, http.StatusConflict, "not_signed_up"},
+		{db.ErrAlreadyCancelled, http.StatusConflict, "already_cancelled"},
+		{db.ErrSigninDisabled, http.StatusBadRequest, "signin_disabled"},
+		{db.ErrSigninCodeNotSet, http.StatusConflict, "signin_code_not_set"},
+		{db.ErrSigninCodeInvalid, http.StatusBadRequest, "signin_code_invalid"},
+		{db.ErrMarkedAbsent, http.StatusConflict, "attendance_marked_absent"},
+	}
+	for _, tc := range cases {
+		status, code, _ := ActivityActionError(tc.err, "报名")
+		if status != tc.status || code != tc.code {
+			t.Errorf("ActivityActionError(%v) = %d/%s, want %d/%s",
+				tc.err, status, code, tc.status, tc.code)
+		}
+	}
+	if status, code, msg := ActivityActionError(&db.ActivityStatusError{Status: "已结束"}, "报名"); status != http.StatusConflict ||
+		code != "activity_not_open" || !strings.Contains(msg, "已结束") {
+		t.Errorf("status error mapping = %d %s %s", status, code, msg)
 	}
 }
