@@ -220,7 +220,7 @@ class Probe:
 def open_context(browser, viewport: tuple[int, int], *, observer: bool = False,
                  routes=None, history_mode: str = "virtual"):
     width, height = viewport
-    context = browser.new_context(viewport={"width": width, "height": height}, locale="zh-CN")
+    context = browser.new_context(viewport={"width": width, "height": height}, locale="zh-CN", bypass_csp=True)
     context.add_init_script(INIT)
     if history_mode == "legacy":
         context.add_init_script("try{localStorage.setItem('yxq_history_mode','legacy')}catch(e){}")
