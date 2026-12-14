@@ -46,6 +46,7 @@ make static-brotli-check
 make ci
 ```
 
+- `make prepush`/`make ci` 内部先 `go generate` 生成 `.br`，随后跑 `static-brotli-check`（`.br` 仍 gitignore）。
 - 任何 `web/static/**` 变更都要 bump `internal/httpserver/templates.go` 的 `assetVersion`，并同步 admin CSS `@import`；`make ci`/CI 会跑 `tools/check_asset_version.py`。
 - `make spa-check` 用 Go/Python 校验 manifest/sha/bytes，不依赖 Node；`make spa-check-node` 只在开发机重建后复核。
 - 生成物必须提交；不要手改 `app.min.js`、`app.render.js`、`pages/*.render.js`、manifest、`.gz` 或 `.br`（`.br` 构建生成）。

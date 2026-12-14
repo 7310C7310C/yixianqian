@@ -24,12 +24,6 @@ var (
 	messageReportLimiter = auth.NewLimiter(5, time.Minute)
 )
 
-func init() { registerModule(registerMessageRoutes) }
-
-func registerMessageRoutes(a *App, mux *http.ServeMux) {
-
-}
-
 func messageViewBlock(status string) (string, bool) {
 	switch status {
 	case "pending":

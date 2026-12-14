@@ -46,7 +46,7 @@ sources:
 顺序固定：**改 → 本地验证 → commit → push → CI 绿 → 自动部署 → 部署后 smoke → 批次报告**。
 
 1. **改**：小改动在 `main`；较大改动用独立 worktree/分支，维护者本地合并后 push。
-2. **本地验证**：每个 edit 后 `make fast`；每个 commit 前 `make ci` 一次；push 前必跑 `make prepush`，且必须在**最后一次改动之后**跑。注意 `make ci` 不包含 `docs-check-stale`，只有 `make prepush` 包含；static/JS 改动后漏跑 prepush 会让 Docs workflow 红。
+2. **本地验证**：每个 edit 后 `make fast`；每个 commit 前 `make ci` 一次；push 前必跑 `make prepush`，且必须在**最后一次改动之后**跑。注意 `make ci` 不包含 `docs-check-stale`，只有 `make prepush` 包含；static/JS 改动后漏跑 prepush 会让 Docs workflow 红。`prepush`/`ci` 都跑 `generate` + `static-brotli-check`，确保 `.br` 生成门禁没被误删。
 3. **commit**：简体中文；带 `Docs:` 或 `Docs-Impact: none（理由）`；改 `docs/PRODUCT.md` 必须带 `PM-Approved: <摘要>`。
 4. **push**：常规/高风险须在 push 前拿到独立 Reviewer 对本地 commit 的 PASS；低风险快速通道（纯文案/样式/排序/静态资源，不涉 auth/权限/数据/API/schema/支付）可自测 + smoke 后直接 push，并在 commit 说明范围与风险。
 5. **CI 绿**：最近一次**代码**提交的 `lint-build`/`unit`/`integration`（docs-only 不触发 CI）；`integration` 三库并行（`internal/db` + httpserver 按测试名奇偶分片）。`Docs` 每次 push 跑 stale：命中 `sources` 的文件必须在**同一提交**更新对应文档，trailer 不豁免；旧 commit 的 Docs 红不会因后续 docs-only 提交消失。

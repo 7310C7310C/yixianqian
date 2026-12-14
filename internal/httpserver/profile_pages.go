@@ -45,13 +45,6 @@ func profileBirthdayShort(t *time.Time) string {
 	return fmt.Sprintf("%02d-%d", t.Year()%100, int(t.Month()))
 }
 
-func profileDateISO(t *time.Time) string {
-	if t == nil {
-		return ""
-	}
-	return t.Format("2006-01-02")
-}
-
 func profileTimeValue(t time.Time) string {
 	return t.In(profileDisplayZone).Format("2006-01-02 15:04")
 }

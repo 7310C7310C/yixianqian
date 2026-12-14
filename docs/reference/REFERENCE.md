@@ -338,7 +338,7 @@ sources: []
 | `all` | `ci` |
 | `asset-version-check` | — |
 | `build` | `generate` |
-| `ci` | `fmt-check static-gzip-check spa-check docs-check asset-version-check perf-budget vet test test-migration build` |
+| `ci` | `fmt-check static-gzip-check generate static-brotli-check spa-check docs-check asset-version-check perf-budget vet test test-migration build` |
 | `deploy-wait` | — |
 | `docs-check` | — |
 | `docs-check-stale` | — |
@@ -352,7 +352,7 @@ sources: []
 | `perf-budget` | — |
 | `perf-guard-test` | — |
 | `perf-lcp` | — |
-| `prepush` | `fmt-check static-gzip-check spa-check docs-check docs-check-stale asset-version-check perf-budget perf-guard-test vet build` |
+| `prepush` | `fmt-check static-gzip-check generate static-brotli-check spa-check docs-check docs-check-stale asset-version-check perf-budget perf-guard-test vet build` |
 | `review-packet` | — |
 | `run` | — |
 | `seed` | — |

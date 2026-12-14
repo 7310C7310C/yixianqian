@@ -599,8 +599,9 @@ var errWebPDeleted = errors.New("httpserver: media deleted before webp put")
 // putEncodedWebP encodes outside webpPutMu (cwebp is slow), then takes the lock
 // only for the tombstone check and final R2 put. removeMediaVariants holds the
 // same lock while it marks the tombstone and deletes objects, so a late worker
-// cannot resurrect a derivative after the delete. The tombstone has a bounded
-// TTL (2× webpJobTimeout), so the index cannot grow forever.
+// cannot resurrect a derivative after the delete. The tombstone TTL covers the
+// full queue backlog (18× webpJobTimeout) and is capped at webpDeletedLimit, so
+// the index cannot grow forever.
 func (a *App) putEncodedWebP(ctx context.Context, job webpJob, key string, jpegData []byte) error {
 	enc := a.webpEncoder()
 	if enc == nil {

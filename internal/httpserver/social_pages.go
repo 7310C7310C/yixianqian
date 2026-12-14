@@ -661,15 +661,3 @@ func mutualMessage(o db.SocialOverview, pair db.LikePair) string {
 	}
 	return ""
 }
-
-func notificationViews(rows []db.SocialNotification) []SocialNotificationView {
-	out := make([]SocialNotificationView, 0, len(rows))
-	for _, n := range rows {
-		out = append(out, SocialNotificationView{
-			ID: n.ID, Kind: n.Kind, Title: n.Title, Body: n.Body, Link: n.Link,
-			Read: n.ReadAt != nil, Created: formatSocialTime(n.CreatedAt),
-			IsActivity: strings.HasPrefix(n.Link, "/activities/"),
-		})
-	}
-	return out
-}

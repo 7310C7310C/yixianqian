@@ -118,9 +118,10 @@ type App struct {
 
 const (
 	// 必须覆盖最坏排队：队列 32 / 2 worker = 最多 16 个 job 在前，
-	// 每个 job 60s 超时，再加当前 job 本身，共 17×60s=1020s。若 TTL 短于
-	// 排队上界，删除前已入队但尚未启动的 job 可能在墓碑过期后把 WebP 写回。
-	webpDeletedTTL = (webpQueueSize/webpWorkers + 1) * webpJobTimeout
+	// 每个 job 60s 超时，再加当前 job 本身与一个 job 的安全余量，共
+	// 18×60s=1080s。若 TTL 短于排队上界，删除前已入队但尚未启动的 job
+	// 可能在墓碑过期后把 WebP 写回。
+	webpDeletedTTL = (webpQueueSize/webpWorkers + 2) * webpJobTimeout
 	// 有界：只保留近期删除的 thumbKey，避免墓碑集合长期增长。
 	webpDeletedLimit = 4096
 )

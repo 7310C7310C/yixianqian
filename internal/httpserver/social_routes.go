@@ -18,7 +18,6 @@ func init() { registerModule(registerSocial) }
 // social-rate limits mirror the v1 handler limits. They are process-wide and
 // keyed by user id, which is enough for the current single-process deployment.
 var (
-	socialCardLimiter   = auth.NewLimiter(60, time.Minute)
 	socialLikeLimiter   = auth.NewLimiter(10, time.Minute)
 	socialPraiseLimiter = auth.NewLimiter(20, time.Minute)
 )
