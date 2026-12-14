@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/http/pprof"
 	"os"
 	"os/signal"
 	"syscall"
@@ -108,6 +109,19 @@ func run() error {
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
 	}
 
+	// pprof 挂在独立 listener 上（config 已强制 loopback）；为空 = 关闭。
+	// 主 mux 不注册任何 /debug/pprof 路由，公网 nginx 也看不到它。
+	pprofSrv := newPprofServer(cfg.PPROFAddr, logger)
+	if pprofSrv != nil {
+		go func() {
+			logger.Info("pprof listening", "addr", cfg.PPROFAddr)
+			// 观测端口绑定失败不应影响主服务：只记错误。
+			if err := pprofSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				logger.Error("pprof listener stopped", "addr", cfg.PPROFAddr, "error", err)
+			}
+		}()
+	}
+
 	go cleanupLoop(ctx, database, logger, cfg)
 	go inviteLoop(ctx, database, logger)
 	go recommendLoop(ctx, database, logger)
@@ -134,12 +148,51 @@ func run() error {
 
 	logger.Info("shutting down")
 	app.ShutdownSSE()
+	if pprofSrv != nil {
+		pprofCtx, cancelPprof := context.WithTimeout(context.Background(), 5*time.Second)
+		if err := pprofSrv.Shutdown(pprofCtx); err != nil {
+			logger.Warn("pprof shutdown failed", "error", err)
+		}
+		cancelPprof()
+	}
 	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancelShutdown()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		return err
 	}
 	return nil
+}
+
+// newPprofServer builds the optional loopback-only pprof listener. Empty addr
+// means disabled (the default): callers get nil and must not start anything.
+func newPprofServer(addr string, logger *slog.Logger) *http.Server {
+	if addr == "" {
+		return nil
+	}
+	return &http.Server{
+		Addr:              addr,
+		Handler:           pprofHandler(),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       120 * time.Second,
+		// 一次 CPU profile 默认 30s；放宽到 120s，和主服务一致。
+		WriteTimeout:   120 * time.Second,
+		IdleTimeout:    120 * time.Second,
+		MaxHeaderBytes: 1 << 20,
+		ErrorLog:       slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
+	}
+}
+
+// pprofHandler registers net/http/pprof on a private mux so the public
+// application mux never exposes /debug/pprof. config.Load rejects non-loopback
+// PPROF_ADDR, so this listener is only reachable from the host itself.
+func pprofHandler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/debug/pprof/", pprof.Index)
+	mux.HandleFunc("/debug/pprof/cmdline", pprof.Cmdline)
+	mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
+	mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
+	mux.HandleFunc("/debug/pprof/trace", pprof.Trace)
+	return mux
 }
 
 // inviteLoop settles invite confirmation windows. It runs once at startup (so

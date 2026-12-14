@@ -3,7 +3,7 @@
 <!-- doc-meta
 owner: maintainer
 status: current
-last_verified: 2026-11-10
+last_verified: 2026-12-14
 sources:
   - deploy/**
   - .env.example
@@ -49,7 +49,7 @@ server1 的 `yxq-autodeploy.timer` 每 60 秒检查 `origin/main`：
 - 不同 → 要求该范围代码提交的 CI（`lint-build`/`unit`/`integration`）与 Docs 均 success；
   `integration` 用三个独立测试库并行跑 `internal/db` 与按测试名奇偶分片的
   `internal/httpserver`（各 `-p 1 -race`）；`lint-build` 不装 HEIC 转换器。
-  再执行 gofmt/vet → 构建 7 个 binary（server/migrate/piirotate/seed/token/facebackfill/thumbwarm）→ 备份 `server.prev` → 切换 → **先跑 `bin/migrate`**（`AUTO_MIGRATE=false`，失败不重启）→ 若 `PII_SECRET` 存在：备份 DB → stop → migrate → piirotate → start → 轮询 `/healthz`；轮换成功后禁止回滚旧二进制。
+  再执行 gofmt/vet → 构建 3 个 binary（server/migrate/piirotate）→ 备份 `server.prev` → 切换 → **先跑 `bin/migrate`**（`AUTO_MIGRATE=false`，失败不重启）→ 若 `PII_SECRET` 存在：备份 DB → stop → migrate → piirotate → start → 轮询 `/healthz`；轮换成功后禁止回滚旧二进制。
 - 失败不写 `deployed.sha`；切换后失败自动用 `server.prev` 回滚并重启。
 - 部署闸：代码提交必须含 `Reviewed-By: <reviewer>`；docs-only 豁免；`--force` 仅限回滚/热修。
 - 仅文档提交（`docs/`、`*.md`、`.team/`）：只推进 `deployed.sha`，不构建、不重启。
@@ -83,10 +83,8 @@ cp -f /opt/yixianqian-next/bin/server /opt/yixianqian-next/bin/server.prev
 go build -buildvcs=false -trimpath \
   -ldflags "-X github.com/7310C7310C/yixianqian/internal/platform.Version=staging-$SHA" \
   -o /opt/yixianqian-next/bin/server.next ./cmd/server
-go build -buildvcs=false -trimpath -o /opt/yixianqian-next/bin/seed ./cmd/seed
-go build -buildvcs=false -trimpath -o /opt/yixianqian-next/bin/token ./cmd/token
-go build -buildvcs=false -trimpath -o /opt/yixianqian-next/bin/facebackfill ./cmd/facebackfill
-go build -buildvcs=false -trimpath -o /opt/yixianqian-next/bin/thumbwarm ./cmd/thumbwarm
+make ops-build                  # seed/token/facebackfill/thumbwarm/regionfix → bin/
+install -m 755 bin/seed bin/token bin/facebackfill bin/thumbwarm bin/regionfix /opt/yixianqian-next/bin/
 chown yxq:yxq /opt/yixianqian-next/bin/*
 chmod 755 /opt/yixianqian-next/bin/*
 
@@ -99,6 +97,7 @@ curl -sS https://next.nantou.love/healthz
 - `-buildvcs=false`：源码归 `yxq`，root build 时避免 VCS ownership 失败。
 - `staging.env` 由 systemd `EnvironmentFile` 读取（root 600）；CLI 用 `staging.cli.env`（yxq 600）。会话默认不再显式覆盖：`SESSION_TTL` 默认 10 年、`ADMIN_SESSION_TTL=0`（关闭 8h 上限）；回滚旧 binary 时保持不设置这两行即可恢复 30d/8h 默认。
 - DB migration 由 server 启动时自动套用；migration 只增不改。
+- 运维 binary（seed/token/facebackfill/thumbwarm/regionfix）不随自动部署构建：需要时在源码目录跑 `make ops-build`，再把对应文件 `install` 到 `/opt/yixianqian-next/bin/`；`piirotate` 仍随部署构建（PII 轮换依赖）。
 - 部署失败保留 `server.prev`；回滚见 §3。
 
 ## 3. 健康检查与回滚
@@ -188,6 +187,7 @@ BASE_URL=https://next.nantou.love SESSION_COOKIE=<管理员> USER_SESSION_COOKIE
 - 顶层 `/admin`（document）应 303 `/?admin=1`；iframe 请求（`Sec-Fetch-Dest: iframe`）才渲染 SSR。
 - 受权媒体（照片原图、活动海报）document 直接串流是例外，应 200 `image/*`。
 - HEIC：server1 需 `libheif-examples` + `libheif-plugin-libde265`（HEVC 解码插件；`heif-convert --version`）；env `HEIC_ENABLED`/`HEIF_CONVERT_PATH`/`HEIC_TIMEOUT`；`/api/media` 上传 HEIC 应 201、表单路径 303，媒体为 JPEG。
+- WebP：server1 需 `webp` 包（`cwebp -version`）；env `WEBP_ENABLED`/`WEBP_QUALITY`/`WEBP_BIN`/`WEBP_TIMEOUT`；上传/回填生成 512/hero/768/1024，仅 `Accept: image/webp` 返回；缺 cwebp 自动只发 JPEG。
 - 二维码：`/angel-qr` 上传后统一 JPEG q92 ≤720px；检查 `Cache-Control: max-age=3600` 与 ETag。
 - 管理台页面清单：`/admin`、`/admin/users`、`/admin/users/{id}`、`/admin/matching`、`/admin/points`、
   `/admin/audit`、`/admin/reports`、`/admin/suggestions`、`/admin/roles`、`/admin/broadcasts`；`/admin/activities` 的 iframe 请求应 303 到 `/app?native_admin=1&p=group_admin`。
@@ -300,24 +300,24 @@ python3 tools/migrate_testapp.py \
 - 生产大表索引如改 `CONCURRENTLY`，必须走手工窗口；迁移 runner 默认事务内普通 `CREATE INDEX`。
 ## 9. staging 运维备注
 
-- PG 参数（2026-10-25 已 apply，写在 `postgresql.auto.conf`）：`shared_buffers=512MB`、`work_mem=8MB`、
-  `random_page_cost=1.1`、`effective_io_concurrency=200`、`jit=off`、`track_io_timing=on`；
-  `effective_cache_size` 维持默认 4GB。回滚 = `ALTER SYSTEM RESET <name>` + 重启；同实例所有 DB 共享。
+- PG 参数在 `postgresql.auto.conf`（同实例所有 DB 共享）：`shared_buffers=512MB`、`work_mem=8MB`、
+  `random_page_cost=1.1`、`effective_io_concurrency=200`、`jit=off`、`track_io_timing=on`、`effective_cache_size` 默认 4GB；回滚 = `ALTER SYSTEM RESET <name>` + 重启。
 - 缩略图缓存关闭：编辑 `staging.env` 去掉 `MEDIA_CACHE_DIR` → restart；目录可保留或删除。
 - 缩略图缓存目录 `/opt/yixianqian-next/cache/thumbs` 必须存在且 `yxq` 可写：
   `install -d -o yxq -g yxq -m 700 /opt/yixianqian-next/cache/thumbs`；预热用
-  `sudo -u yxq /opt/yixianqian-next/bin/thumbwarm`（并发 ≤8，只读 R2/DB）。
+  `sudo -u yxq /opt/yixianqian-next/bin/thumbwarm`（并发 ≤8，只读 R2/DB）；WebP 衍生图需系统装 `cwebp`（Debian 包 `webp`，`WEBP_BIN` 可覆盖）且 `WEBP_ENABLED=true`，上传后台生成、历史照片用 `thumbwarm -variants` 回填（含 512/hero/768/1024）；关 `WEBP_ENABLED` 即回退 JPEG-only。
 - 部署前确认 `staging.env` 没有残留 `MEDIA_MAX_PIXELS=12000000`；需要覆盖时用 `12500000`，或删除该行。
 - 读缓存由 `READ_CACHE_*` 控制；默认 10s/1024 条/32MiB，任一为 0 关闭。
-- `TRUSTED_PROXY=127.0.0.1`；server2 设 `X-Real-IP`，server1 nginx 转传。
-- app 目前在 LA，staging 延迟不代表最终；上线前搬 HK app server，server2 只改 upstream。
+- `TRUSTED_PROXY=127.0.0.1`；server2 设 `X-Real-IP`，server1 nginx 转传；app 目前在 LA，staging 延迟不代表最终，上线前搬 HK app server（server2 只改 upstream）。
 - 生产切换、DNS 切换、删数据、凭证/权限变更必须 PM 明确批准；v1 保持可回滚。
-- nginx access log 在 `/var/log/nginx/yxq-next.access.log`；`/metrics` 仅 `127.0.0.1` 可访问。
-  边缘限流 `limit_req 30r/s burst=60` + `limit_conn 20`，先看 access log 再调，不要直接关。
-- `AUTO_MIGRATE=false` 后迁移由 autodeploy 在切换二进制后、restart 前执行；手工部署时先跑：
+- nginx access log 在 `/var/log/nginx/yxq-next.access.log`；`/metrics` 仅 `127.0.0.1` 可访问；边缘限流 `limit_req 30r/s burst=60` + `limit_conn 20`，先看 access log 再调，不要直接关。
+- `AUTO_MIGRATE=false` 后迁移由 autodeploy 在切换二进制后、restart 前执行；手工先跑
   `systemd-run --wait --pipe -p EnvironmentFile=/opt/yixianqian-next/config/staging.env /opt/yixianqian-next/bin/migrate`。
-  维护命令（migrate/piirotate/pg_dump/psql）以 root 运行；staging DSN 的 `user=yxq` 是
-  Unix socket peer，autodeploy 只把该精确 token 改写为 `user=root`，应用 systemd env 不变。
+  维护命令（migrate/piirotate/pg_dump/psql）以 root 运行；staging DSN 的 `user=yxq` 是 Unix socket peer，autodeploy 只把该 token 改写为 `user=root`，应用 env 不变。
+- 观测：`PPROF_ADDR=127.0.0.1:6060`（只允许 loopback；不设=关闭；数据含函数名/路径，只在本机抓）→ restart 后用
+  `go tool pprof -top -seconds 30 http://127.0.0.1:6060/debug/pprof/profile` 抓 30s CPU，堆用
+  `curl -so /tmp/h.pprof http://127.0.0.1:6060/debug/pprof/heap && go tool pprof -top /tmp/h.pprof`；
+  `/metrics` 的 `yxq_route_*` 按 ServeMux pattern 归因（>256 个归 `other`），`Server-Timing: app;dur=<ms>` 是单请求 app 内耗时。
 
 ## 10. 备份/还原与回滚演练（cutover 前必做）
 

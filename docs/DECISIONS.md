@@ -3,7 +3,7 @@
 <!-- doc-meta
 owner: maintainer
 status: current
-last_verified: 2026-11-10
+last_verified: 2026-12-14
 sources: []
 -->
 
@@ -20,6 +20,7 @@ sources: []
 ### 1.2 媒体与授权
 - 决策：R2 私有，浏览器只经 `/media/{id}`；上传入库统一 JPEG（HEIC 先 ispe 预检再 `heif-convert`，原始 HEIC 不留；透明填白、GIF 首帧）；单张 10MiB/8000px/12.5MP、并发 1；重编码按 EXIF/eXIf auto-orient 并去 EXIF/GPS/XMP（照片是私人物品；不信任 Content-Type，必须 sniff+decode；iPhone 12MP 必须可通过）。照片授权默认拒绝，按 viewer 发短时 grant（15 分钟）；放行本人、管理员、任一方向有效喜欢（含互喜）、未取消的同活动报名、消息对手方；匿名 401、无权/不存在 404、禁用 403，矩阵见测试。删除只删本人 attachment；非属主删最后一张保留 media/R2。
 - 决策：牌堆/公开资料未授权时返回 200 + 空 photos/thumb/meta，不复用 media 级关系或其他画廊 grant；多实例前改共享 grant 或 HMAC 签名 URL。
+- 决策：缩略图 WebP 衍生图（512/首屏 420/768/1024，`cwebp` q80，上传后台生成、历史用 `thumbwarm -variants` 回填）只按 `Accept` 显式 `image/webp` 协商，ETag 分格式并 `Vary: Accept`；JPEG 始终兜底；`WEBP_ENABLED=false` 或缺 `cwebp` 时 URL/HTML/响应保持旧行为；不做 AVIF。验证：`TestAcceptsWebP`、`TestServeThumbWebPNegotiation`、`TestServeMediaHeroWebPNegotiation`、`TestWebPEncoderCommandFailure`。
 - 不要做：不把 R2 URL/key 给前端或日志；不跳过重编码；不恢复 12MP 旧上限；不批量重写历史原图；不整体放宽 `/media/{id}`（仅 broadcasts 引用例外）。验证：`TestProcessAcceptsIPhone12MP`、`TestProcessStripsEXIFAndAppliesOrientation`、`TestIntegrationProfileSharedMediaDelete`、`TestIntegrationCardPhotoAuthorizationMatrix`。
 
 ### 1.3 腾讯合规与照片配额

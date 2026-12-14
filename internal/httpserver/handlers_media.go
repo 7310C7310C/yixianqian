@@ -217,7 +217,7 @@ func (a *App) receiveUploadField(r *http.Request, user db.User, field string) (d
 		a.removeObject(r, id, key)
 		return db.Media{}, err
 	}
-	a.putThumbVariants(ctx, processed.Original, processed.ContentType, thumbKey, processed.Width)
+	variants := a.putThumbVariantsWithBase(ctx, processed.Original, processed.ContentType, thumbKey, processed.Thumbnail, processed.Width)
 
 	saved, err := a.db.CreateMedia(ctx, db.Media{
 		ID:           id,
@@ -237,6 +237,8 @@ func (a *App) receiveUploadField(r *http.Request, user db.User, field string) (d
 		a.removeMediaVariants(r, id, thumbKey)
 		return db.Media{}, err
 	}
+	// 只在 DB commit 后入队；CreateMedia 失败/回滚不会留下后台 cwebp 任务。
+	a.enqueueWebPVariants(thumbKey, processed.Thumbnail, variants)
 
 	a.audit(r, &user.ID, "media.uploaded", "media", saved.ID, map[string]any{
 		"content_type": saved.ContentType,
@@ -251,14 +253,29 @@ func (a *App) receiveUploadField(r *http.Request, user db.User, field string) (d
 // only the media id may appear in logs and audit trails.
 // removeMediaVariants deletes the pre-generated width variants that live next
 // to the 512 thumb. Called on every media deletion path so a user delete does
-// not leave 768/1024/1280 copies behind in R2.
+// not leave 768/1024/1280 copies (or their WebP derivatives) behind in R2.
+// The WebP put lock + tombstone prevent a late background worker from
+// recreating a derivative after this delete.
 func (a *App) removeMediaVariants(r *http.Request, mediaID, thumbKey string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Second)
+	defer cancel()
+	a.removeMediaVariantsCtx(ctx, mediaID, thumbKey)
+}
+
+func (a *App) removeMediaVariantsCtx(ctx context.Context, mediaID, thumbKey string) {
 	if thumbKey == "" {
 		return
 	}
+	a.webpPutMu.Lock()
+	defer a.webpPutMu.Unlock()
+	a.webpDeleted.Store(thumbKey, struct{}{})
+	a.removeStoredObject(ctx, mediaID, media.WebPBaseKey(thumbKey))
+	a.removeStoredObject(ctx, mediaID, media.WebPHeroKey(thumbKey))
 	for _, width := range thumbVariantDeleteWidths {
-		a.removeObject(r, mediaID, thumbVariantKey(thumbKey, width))
+		a.removeStoredObject(ctx, mediaID, thumbVariantKey(thumbKey, width))
+		a.removeStoredObject(ctx, mediaID, media.WebPVariantKey(thumbKey, width))
 	}
+	a.purgeThumbs(mediaID)
 }
 
 func (a *App) removeObject(r *http.Request, mediaID, key string) {

@@ -513,7 +513,7 @@ func (a *App) saveStagedRegistrationPhotos(ctx context.Context, userID int64, st
 			a.removeStoredObject(ctx, id, key)
 			return nil, err
 		}
-		a.putThumbVariants(ctx, original, item.ContentType, thumbKey, item.Width)
+		variants := a.putThumbVariants(ctx, original, item.ContentType, thumbKey, item.Width)
 		saved, err := a.db.CreateMedia(ctx, db.Media{
 			ID:           id,
 			UserID:       userID,
@@ -541,17 +541,13 @@ func (a *App) saveStagedRegistrationPhotos(ctx context.Context, userID int64, st
 			return nil, err
 		}
 		mediaIDs = append(mediaIDs, photo.MediaID)
+		a.enqueueWebPVariants(thumbKey, thumb, variants)
 	}
 	return mediaIDs, nil
 }
 
 func (a *App) removeStoredMediaVariants(ctx context.Context, mediaID, thumbKey string) {
-	if thumbKey == "" {
-		return
-	}
-	for _, width := range thumbVariantDeleteWidths {
-		a.removeStoredObject(ctx, mediaID, thumbVariantKey(thumbKey, width))
-	}
+	a.removeMediaVariantsCtx(ctx, mediaID, thumbKey)
 }
 
 func (a *App) removeStoredObject(ctx context.Context, mediaID, key string) {
@@ -582,6 +578,9 @@ func (a *App) cleanupRegistration(r *http.Request, userID int64) {
 	for _, row := range rows {
 		a.removeStoredObject(ctx, row.ID, row.ObjectKey)
 		a.removeStoredObject(ctx, row.ID, row.ThumbKey)
+		// R1：注册失败回滚也必须 tombstone + 删除 JPEG/WebP 衍生图，
+		// 否则先前照片已入队的 worker 会在清理后把 WebP 写回。
+		a.removeStoredMediaVariants(ctx, row.ID, row.ThumbKey)
 	}
 }
 

@@ -111,12 +111,19 @@ func (a *App) withClientIP(next http.Handler) http.Handler {
 func (a *App) withLogging(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		sw := &statusWriter{ResponseWriter: w}
-		next.ServeHTTP(sw, r)
+		sw := &statusWriter{ResponseWriter: w, start: start}
+		// 路由指标要读 ServeMux 匹配后的 r.Pattern；withSession 会用
+		// r.WithContext 复制请求，外层拿不到 pattern，所以用 context 句柄
+		// 让紧贴 mux 的 withRouteMetrics 回填。
+		obs := &routeObservation{}
+		next.ServeHTTP(sw, r.WithContext(withRouteObservation(r.Context(), obs)))
 		status := sw.status
 		if status == 0 {
 			status = http.StatusOK
 		}
+		// handler 没写任何内容时 header 还没 flush，这里补上 Server-Timing。
+		sw.setServerTiming()
+		duration := time.Since(start)
 		a.metricRequests.Add(1)
 		switch {
 		case status >= 500:
@@ -124,12 +131,13 @@ func (a *App) withLogging(next http.Handler) http.Handler {
 		case status >= 400:
 			a.metric4xx.Add(1)
 		}
+		a.observeRoute(obs, r.URL.Path, status, duration)
 		log := a.logger(r).With(
 			"method", r.Method,
 			"path", r.URL.Path,
 			"status", status,
 			"bytes", sw.bytes,
-			"duration_ms", time.Since(start).Milliseconds(),
+			"duration_ms", duration.Milliseconds(),
 			"ip", clientIP(r),
 		)
 		switch {
@@ -328,22 +336,40 @@ type statusWriter struct {
 	http.ResponseWriter
 	status int
 	bytes  int64
+	// start 非零时在第一次 WriteHeader/Write 之前注入 Server-Timing；
+	// 只有 withLogging 创建的 writer 会计时，内层只记状态的
+	// statusWriter（readCacheEpoch）保持零值，避免覆盖完整耗时。
+	start time.Time
 }
 
 func (w *statusWriter) WriteHeader(code int) {
 	if w.status == 0 {
 		w.status = code
 	}
+	w.setServerTiming()
 	w.ResponseWriter.WriteHeader(code)
 }
 
 func (w *statusWriter) Write(b []byte) (int, error) {
 	if w.status == 0 {
 		w.status = http.StatusOK
+		w.setServerTiming()
 	}
 	n, err := w.ResponseWriter.Write(b)
 	w.bytes += int64(n)
 	return n, err
+}
+
+// setServerTiming writes `Server-Timing: app;dur=<ms>` once, before headers
+// flush. Existing values (handler-set or an earlier/outer writer with an
+// earlier start) win, and a zero start is a no-op. 304s keep their status and
+// empty body; only this header is added.
+func (w *statusWriter) setServerTiming() {
+	if w.start.IsZero() || w.Header().Get("Server-Timing") != "" {
+		return
+	}
+	ms := float64(time.Since(w.start)) / float64(time.Millisecond)
+	w.Header().Set("Server-Timing", "app;dur="+strconv.FormatFloat(ms, 'f', 1, 64))
 }
 
 // Unwrap lets http.ResponseController reach the underlying writer.
@@ -487,6 +513,9 @@ func acceptsGzip(header string) bool {
 // 排除 /static/、/healthz 与埋点（/legacy/api/track*、/legacy/api/client-events），
 // 避免高频埋点把缓存刷穿。4xx/5xx 不 bump。多实例需 pub/sub 传播（见 DECISIONS）。
 func (a *App) withReadCacheEpoch(next http.Handler) http.Handler {
+	// 路由指标必须紧贴 mux 才能读到 ServeMux 回填的 r.Pattern；本中间件在
+	// Handler() 里是最内层包装，所以 pattern 钩子挂这里，不改共享的路由表。
+	next = a.withRouteMetrics(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !readCacheEpochWrite(r) {
 			next.ServeHTTP(w, r)

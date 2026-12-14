@@ -28,6 +28,26 @@ type App struct {
 	store media.Store
 	// thumbCache 只缓存 ?size=thumb 的字节；nil = 未配置缓存。
 	thumbCache *media.ThumbCache
+	// webp 编码器只服务缩略图衍生图；nil = WEBP_ENABLED=false 或 cwebp 缺失，
+	// 此时 URL/HTML/响应都保持旧行为（只发 JPEG）。
+	webp *media.WebPEncoder
+	// webpMisses 是 WebP 对象的 404 负缓存，避免每张卡片重复探测 R2。
+	webpMisses *webpMissCache
+	// webpPutMu 串行化「worker 最后一次 R2 Put」与「删除路径」：删除先拿锁、
+	// 标记 webpDeleted，再删对象；worker 拿锁后若已删除则放弃写入。这样不会
+	// 出现删除后后台 worker 又把 WebP 写回来的隐私残留。
+	webpPutMu   sync.Mutex
+	webpDeleted sync.Map // thumbKey -> struct{}
+	// WebP 衍生图后台池：队列有界，Close 等 worker 退出，避免子进程泄漏。
+	webpJobs     chan webpJob
+	webpStop     chan struct{}
+	webpStopOnce sync.Once
+	webpWG       sync.WaitGroup
+	// webpCtx 在 Close 时取消，杀掉正在运行的 cwebp 子进程。
+	webpCtx    context.Context
+	webpCancel context.CancelFunc
+	// webpInline 是测试钩子：同步执行 WebP 任务，便于上传断言。
+	webpInline bool
 	// siteAssets 缓存公开小图（当前只有小天使二维码），避免匿名请求反复
 	// 从 PostgreSQL 读取最多 2MB 的 bytea；上传成功后主动失效。
 	siteAssets siteAssetCache
@@ -39,11 +59,14 @@ type App struct {
 	metric4xx      atomic.Int64
 	metric5xx      atomic.Int64
 	metricSSE      atomic.Int64
-	tpl            *Templates
-	log            *slog.Logger
-	csrf           *auth.CSRF
-	trusted        []netip.Prefix
-	clock          platform.Clock
+	// routeMetrics 按 ServeMux pattern 聚合请求量/时延（/metrics 用）；
+	// 零值可用，&App{} 的单测也能直接记录。
+	routeMetrics routeMetrics
+	tpl          *Templates
+	log          *slog.Logger
+	csrf         *auth.CSRF
+	trusted      []netip.Prefix
+	clock        platform.Clock
 
 	// faceProbe 在照片上传后同步运行；失败只记日志，不阻断上传。
 	faceProbe face.Probe
@@ -168,12 +191,24 @@ func New(cfg config.Config, database *db.DB, store media.Store, logger *slog.Log
 		logger.Info("thumb cache ready", "dir", cfg.MediaCacheDir, "limit_bytes", cfg.MediaCacheBytes,
 			"entries", entries, "bytes", bytes)
 	}
+	// WebP 衍生图是纯优化：缺 cwebp 时在启动期降级为 JPEG-only，而不是拒绝
+	// 启动或让每次上传都尝试失败的子进程。
+	var webpEncoder *media.WebPEncoder
+	if cfg.WebPEnabled {
+		webpEncoder = media.NewWebPEncoder(cfg.WebPBinary, cfg.WebPQuality, cfg.WebPTimeout)
+		if !webpEncoder.Available() {
+			logger.Warn("webp encoder unavailable; serving jpeg only", "binary", cfg.WebPBinary)
+			webpEncoder = nil
+		}
+	}
 
 	app := &App{
 		cfg:                         cfg,
 		db:                          database,
 		store:                       store,
 		thumbCache:                  thumbCache,
+		webp:                        webpEncoder,
+		webpMisses:                  newWebPMissCache(webpMissTTL, webpMissCap),
 		readCache:                   newReadCacheFromConfig(cfg),
 		tpl:                         tpl,
 		log:                         logger,
@@ -197,12 +232,14 @@ func New(cfg config.Config, database *db.DB, store media.Store, logger *slog.Log
 	}
 	app.photoGrants = newPhotoGrantStore(defaultPhotoGrantTTL, defaultPhotoGrantMaxViewers,
 		defaultPhotoGrantMaxTargets, app.clock.Now)
+	app.startWebPWorkers()
 	return app, nil
 }
 
 // Close releases background resources owned by the app. Callers that build an
 // App in tests must call it so the LISTEN connection does not outlive the DB.
 func (a *App) Close() {
+	a.stopWebP()
 	a.ShutdownSSE()
 	if a.notifier != nil {
 		a.notifier.Close()

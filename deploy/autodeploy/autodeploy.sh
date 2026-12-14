@@ -518,7 +518,7 @@ print_plan() {
   log "DRY-RUN 计划（不执行任何改动）："
   log "  1) cd $SRC && git reset --hard $REMOTE"
   log "  2) $GOFMT_BIN -l .（必须为空）+ $GO_BIN vet ./..."
-  log "  3) build server/migrate/piirotate/seed/token/facebackfill/thumbwarm → bin/*.next（version=staging-$SHORT）"
+  log "  3) build server/migrate/piirotate → bin/*.next（version=staging-$SHORT；运维 binary 不构建，按需 make ops-build）"
   log "  4) cp bin/server bin/server.prev；mv bin/server.next bin/server；chown $SVC_USER:$SVC_USER；chmod 755"
   log "  5) 先跑 bin/migrate（+ PII_SECRET 时 bin/piirotate），失败不 restart"
   log "  6) systemctl restart $SERVICE"
@@ -697,7 +697,10 @@ main() {
   fi
 
   local VERSION="staging-$SHORT"
-  log "构建 $VERSION（server/migrate/piirotate/seed/token/facebackfill/thumbwarm）"
+  # 部署只构建运行/迁移/轮换所需 binary（server+migrate+piirotate）；seed/token/
+  # facebackfill/thumbwarm/regionfix 改由 make ops-build 按需构建，避免每次部署
+  # 重复编译全部运维工具。piirotate 仍随部署构建：PII_SECRET 时 restart 前要跑它。
+  log "构建 $VERSION（server/migrate/piirotate；运维 binary 按需 make ops-build）"
   local app
   if ! (cd "$SRC" && "$GO_BIN" build -buildvcs=false -trimpath \
         -ldflags "-X github.com/7310C7310C/yixianqian/internal/platform.Version=$VERSION" \
@@ -707,7 +710,7 @@ main() {
     record_failure "build server"
     exit 1
   fi
-  for app in migrate piirotate seed token facebackfill thumbwarm; do
+  for app in migrate piirotate; do
     if ! (cd "$SRC" && "$GO_BIN" build -buildvcs=false -trimpath -o "$BIN/$app.next" "./cmd/$app"); then
       log "构建 $app 失败，不切换"
       rm -f "$BIN"/server.next "$BIN"/*.next
@@ -751,7 +754,7 @@ main() {
 
   log "切换二进制并重启 $SERVICE"
   mv -f "$BIN/server.next" "$BIN/server"
-  for app in migrate piirotate seed token facebackfill thumbwarm; do
+  for app in migrate piirotate; do
     mv -f "$BIN/$app.next" "$BIN/$app"
   done
 

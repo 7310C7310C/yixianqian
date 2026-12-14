@@ -20,7 +20,7 @@ PERF_LCP_OUT ?= /tmp/yxq-perf/lcp.json
 LDFLAGS := -X github.com/7310C7310C/yixianqian/internal/platform.Version=$(VERSION)
 
 .PHONY: all tidy generate fmt fmt-check vet test test-race test-race-full test-integration test-migration \
-        test-broadcast-ui build run status seed token docs-gen docs-check docs-check-stale prepush ci \
+        test-broadcast-ui build ops-build run status seed token docs-gen docs-check docs-check-stale prepush ci \
         static-gzip static-gzip-check spa-check spa-check-node \
         perf-budget perf-guard-test perf-bench perf-lcp \
         fast smoke-fast smoke-full smoke-viewer-arrows deploy-wait review-packet
@@ -105,6 +105,16 @@ build:
 	$(GO) build -buildvcs=false -trimpath -ldflags "$(LDFLAGS)" -o bin/server ./cmd/server
 	$(GO) build -buildvcs=false -trimpath -ldflags "$(LDFLAGS)" -o bin/migrate ./cmd/migrate
 	$(GO) build -buildvcs=false -trimpath -ldflags "$(LDFLAGS)" -o bin/piirotate ./cmd/piirotate
+	$(GO) build -buildvcs=false -trimpath -ldflags "$(LDFLAGS)" -o bin/seed ./cmd/seed
+	$(GO) build -buildvcs=false -trimpath -ldflags "$(LDFLAGS)" -o bin/token ./cmd/token
+	$(GO) build -buildvcs=false -trimpath -ldflags "$(LDFLAGS)" -o bin/facebackfill ./cmd/facebackfill
+	$(GO) build -buildvcs=false -trimpath -ldflags "$(LDFLAGS)" -o bin/thumbwarm ./cmd/thumbwarm
+	$(GO) build -buildvcs=false -trimpath -ldflags "$(LDFLAGS)" -o bin/regionfix ./cmd/regionfix
+
+# 运维 binary 不随部署构建（autodeploy 只构建 server/migrate/piirotate）；需要时显式跑，
+# 再把需要的文件 install 到 /opt/yixianqian-next/bin/。不进 ci/prepush/deploy。
+ops-build:
+	mkdir -p bin
 	$(GO) build -buildvcs=false -trimpath -ldflags "$(LDFLAGS)" -o bin/seed ./cmd/seed
 	$(GO) build -buildvcs=false -trimpath -ldflags "$(LDFLAGS)" -o bin/token ./cmd/token
 	$(GO) build -buildvcs=false -trimpath -ldflags "$(LDFLAGS)" -o bin/facebackfill ./cmd/facebackfill

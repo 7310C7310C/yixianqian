@@ -41,7 +41,7 @@ sources: []
 | `cmd/server` | — | — | — | — | `cmd/server/main.go` |
 | `cmd/thumbwarm` | `-dry-run` | bool | `false` | 只统计待处理数量 | `cmd/thumbwarm/main.go` |
 | `cmd/thumbwarm` | `-limit` | int | `0` | 最多处理多少张；0=全部 | `cmd/thumbwarm/main.go` |
-| `cmd/thumbwarm` | `-variants` | bool | `false` | 生成 768/1024/1280 卡面变体（默认只预热 512 缩略图） | `cmd/thumbwarm/main.go` |
+| `cmd/thumbwarm` | `-variants` | bool | `false` | 生成 768/1024 JPEG 及 base/hero WebP 衍生图（默认只预热 512 缩略图） | `cmd/thumbwarm/main.go` |
 | `cmd/thumbwarm` | `-workers` | int | `8` | 并发拉取数（1-8） | `cmd/thumbwarm/main.go` |
 | `cmd/token` | `-legacy-user-id` | string | `""` | existing user's legacy_user_id | `cmd/token/main.go` |
 | `cmd/token` | `-name` | string | `""` | display name (required for a new phone) | `cmd/token/main.go` |
@@ -282,6 +282,7 @@ sources: []
 | `PHOTO_DAILY_LIMIT` | 是 | 是 |
 | `PHOTO_QUOTA_TZ` | 是 | 是 |
 | `PII_SECRET` | 是 | 是 |
+| `PPROF_ADDR` | 是 | 是 |
 | `R2_ACCESS_KEY_ID` | 是 | 是 |
 | `R2_BUCKET` | 是 | 是 |
 | `R2_ENDPOINT` | 是 | 是 |
@@ -303,6 +304,10 @@ sources: []
 | `TENCENT_SECRET_ID` | 是 | 是 |
 | `TENCENT_SECRET_KEY` | 是 | 是 |
 | `TRUSTED_PROXY` | 是 | 是 |
+| `WEBP_BIN` | 是 | 是 |
+| `WEBP_ENABLED` | 是 | 是 |
+| `WEBP_QUALITY` | 是 | 是 |
+| `WEBP_TIMEOUT` | 是 | 是 |
 
 > 本表不复制任何 env 值。
 
@@ -342,6 +347,7 @@ sources: []
 | `fmt` | — |
 | `fmt-check` | — |
 | `generate` | — |
+| `ops-build` | — |
 | `perf-bench` | — |
 | `perf-budget` | — |
 | `perf-guard-test` | — |

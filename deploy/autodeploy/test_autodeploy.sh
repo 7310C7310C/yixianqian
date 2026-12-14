@@ -27,6 +27,12 @@ assert_eq() { [[ $1 == "$2" ]] && ok "$3" || bad "$3" "期望 '$1'，实际 '$2'
 assert_contains() { grep -qF -- "$1" "$2" 2>/dev/null && ok "$3" || bad "$3" "在 $2 未找到 '$1'"; }
 assert_no_file() { [[ ! -e $1 ]] && ok "$2" || bad "$2" "不应存在：$1"; }
 assert_empty_or_absent() { [[ ! -s $1 ]] && ok "$2" || bad "$2" "$1 非空：$(cat "$1")"; }
+assert_not_contains() { grep -qF -- "$1" "$2" 2>/dev/null && bad "$3" "$2 含 '$1'" || ok "$3"; }
+
+# go.log 中每次 `go build ... -o <out> ./cmd/<name>` 的 <name>，排序后空格分隔。
+built_cmds() {
+  sed -n 's|^go build .*\./cmd/\([A-Za-z0-9_]*\)$|\1|p' "$SB/go.log" | sort | tr '\n' ' ' | sed 's/ $//'
+}
 
 SB=''
 setup() {
@@ -221,6 +227,10 @@ rc=$?
 assert_eq 0 "$rc" "S2 dry-run 退出码 0"
 assert_contains "DRY-RUN 计划" "$SB/log" "S2 打印部署计划"
 assert_contains "staging-${C2:0:7}" "$SB/log" "S2 计划包含目标版本"
+assert_contains "build server/migrate/piirotate" "$SB/log" "S2 计划只构建 server/migrate/piirotate"
+for app in seed token facebackfill thumbwarm regionfix; do
+  assert_not_contains "$app" "$SB/log" "S2 计划未列运维 binary $app"
+done
 assert_eq "$C1" "$(cat "$SB/root/deployed.sha")" "S2 未更新 deployed.sha"
 assert_eq "OLD-BINARY" "$(cat "$SB/root/bin/server")" "S2 未替换二进制"
 assert_empty_or_absent "$SB/go.log" "S2 未构建"
@@ -295,8 +305,12 @@ assert_eq 0 "$rc" "S8 部署成功退出码 0"
 assert_eq "$C8" "$(cat "$SB/root/deployed.sha")" "S8 deployed.sha 已更新"
 assert_contains "部署成功" "$SB/log" "S8 日志记录成功"
 assert_eq 1 "$(grep -c 'systemctl restart' "$SB/systemctl.log")" "S8 只重启一次"
-[[ -x $SB/root/bin/seed && -x $SB/root/bin/token && -x $SB/root/bin/facebackfill && -x $SB/root/bin/thumbwarm ]] \
-  && ok "S8 seed/token/facebackfill/thumbwarm 已安装" || bad "S8 CLI 未安装"
+assert_eq "migrate piirotate server" "$(built_cmds)" "S8 部署构建清单仅 migrate/piirotate/server"
+[[ -x $SB/root/bin/migrate && -x $SB/root/bin/piirotate ]] \
+  && ok "S8 migrate/piirotate 已安装" || bad "S8 migrate/piirotate 未安装"
+assert_eq "OLD-SEED" "$(cat "$SB/root/bin/seed")" "S8 未覆盖既有 seed（部署不构建运维 binary）"
+[[ ! -e $SB/root/bin/token && ! -e $SB/root/bin/facebackfill && ! -e $SB/root/bin/thumbwarm && ! -e $SB/root/bin/regionfix ]] \
+  && ok "S8 未安装 token/facebackfill/thumbwarm/regionfix" || bad "S8 部署误建了运维 binary"
 assert_contains "fake-binary" "$SB/root/bin/server" "S8 server 已替换（占位内容）"
 
 # 8b) docs-only tip：CI paths-ignore 不跑 tip；必须用前一个 code commit 的 CI run 部署
@@ -452,6 +466,28 @@ rc=$?
 assert_eq 1 "$rc" "S20 备份失败退出码 1"
 assert_contains "拒绝回滚" "$SB/log" "S20 标记存在拒绝回滚"
 assert_eq 0 "$(grep -c 'systemctl restart' "$SB/systemctl.log")" "S20 未 restart 回滚"
+
+# 21) Makefile：ops-build 覆盖运维 binary；ci/prepush 不调用它（部署侧的构建清单由 S8 断言）
+REPO_ROOT=''
+for cand in "$(dirname "$AUTODEPLOY")" "$(dirname "$AUTODEPLOY")/src" "$HERE/../.." "$(dirname "$AUTODEPLOY")/../.."; do
+  if [[ -f $cand/Makefile && -d $cand/cmd/seed ]]; then REPO_ROOT=$(cd "$cand" && pwd); break; fi
+done
+if [[ -z $REPO_ROOT ]]; then
+  bad "S21 找不到含 Makefile 的源码目录" "AUTODEPLOY=$AUTODEPLOY"
+else
+  ops_plan=$(make -C "$REPO_ROOT" --no-print-directory -n ops-build 2>/dev/null)
+  for app in seed token facebackfill thumbwarm regionfix; do
+    grep -qF -- "-o bin/$app ./cmd/$app" <<<"$ops_plan" \
+      && ok "S21 ops-build 构建 $app" || bad "S21 ops-build 缺 $app"
+  done
+  grep -qE -- "-o bin/(server|migrate|piirotate) " <<<"$ops_plan" \
+    && bad "S21 ops-build 混入部署 binary" || ok "S21 ops-build 不含 server/migrate/piirotate"
+  for target in ci prepush; do
+    plan=$(make -C "$REPO_ROOT" --no-print-directory -n "$target" 2>/dev/null)
+    grep -qF -- 'ops-build' <<<"$plan" \
+      && bad "S21 $target 调用了 ops-build" || ok "S21 $target 不调用 ops-build"
+  done
+fi
 
 echo
 printf '总计：%d PASS / %d FAIL\n' "$PASS" "$FAIL"

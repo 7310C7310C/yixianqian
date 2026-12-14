@@ -36,7 +36,7 @@ func run() error {
 	workers := flag.Int("workers", 8, "并发拉取数（1-8）")
 	limit := flag.Int("limit", 0, "最多处理多少张；0=全部")
 	dryRun := flag.Bool("dry-run", false, "只统计待处理数量")
-	variants := flag.Bool("variants", false, "生成 768/1024/1280 卡面变体（默认只预热 512 缩略图）")
+	variants := flag.Bool("variants", false, "生成 768/1024 JPEG 及 base/hero WebP 衍生图（默认只预热 512 缩略图）")
 	flag.Parse()
 	if *workers < 1 {
 		*workers = 1
@@ -87,7 +87,16 @@ func run() error {
 		return err
 	}
 	if *variants {
-		return backfillVariants(ctx, database, store, logger, *workers, *limit, *dryRun)
+		// WebP 只是缩略图衍生图：缺 cwebp 时回填继续跑 JPEG 部分。
+		var webpEncoder *media.WebPEncoder
+		if cfg.WebPEnabled {
+			webpEncoder = media.NewWebPEncoder(cfg.WebPBinary, cfg.WebPQuality, cfg.WebPTimeout)
+			if !webpEncoder.Available() {
+				logger.Warn("webp encoder unavailable; webp backfill disabled", "binary", cfg.WebPBinary)
+				webpEncoder = nil
+			}
+		}
+		return backfillVariants(ctx, database, store, logger, *workers, *limit, *dryRun, webpEncoder)
 	}
 
 	thumbs, err := database.ListThumbs(ctx, *limit)
@@ -169,19 +178,21 @@ func fetch(ctx context.Context, store media.Store, key string, size int64) ([]by
 	return io.ReadAll(io.LimitReader(obj, size+1))
 }
 
-// backfillVariants generates the 768/1024/1280 card variants for existing
-// media. It decodes each original once and writes only widths within the
-// source's 15% upscale allowance. Safe to re-run; existing keys are overwritten.
-func backfillVariants(ctx context.Context, database *db.DB, store media.Store, logger *slog.Logger, workers, limit int, dryRun bool) error {
+// backfillVariants generates the 768/1024 card variants plus the base, hero and
+// width WebP derivatives for existing media. JPEG variants are resized once
+// from the original; WebP is encoded from those JPEG bytes (and the stored 512
+// thumb for base/hero), so no extra resize is needed. Safe to re-run; existing
+// keys are overwritten.
+func backfillVariants(ctx context.Context, database *db.DB, store media.Store, logger *slog.Logger, workers, limit int, dryRun bool, webp *media.WebPEncoder) error {
 	sources, err := database.ListVariantSources(ctx, limit)
 	if err != nil {
 		return err
 	}
-	logger.Info("variant backfill start", "candidates", len(sources), "workers", workers)
+	logger.Info("variant backfill start", "candidates", len(sources), "workers", workers, "webp", webp != nil)
 	if dryRun || len(sources) == 0 {
 		return nil
 	}
-	var done, failed, skipped atomic.Int64
+	var done, failed, skipped, webpDone, webpFailed atomic.Int64
 	jobs := make(chan db.VariantSource)
 	var wg sync.WaitGroup
 	for i := 0; i < workers; i++ {
@@ -189,14 +200,16 @@ func backfillVariants(ctx context.Context, database *db.DB, store media.Store, l
 		go func() {
 			defer wg.Done()
 			for src := range jobs {
-				widths := make([]int, 0, 3)
+				widths := make([]int, 0, 2)
 				for _, width := range []int{768, 1024} {
 					if src.Width > 0 && width*100 > src.Width*115 {
 						continue
 					}
 					widths = append(widths, width)
 				}
-				if len(widths) == 0 {
+				// 没有可生成的宽度且未启用 WebP 时无事可做；启用 WebP 时仍要
+				// base/hero（窄图的 768/1024 会跳过）。
+				if len(widths) == 0 && webp == nil {
 					skipped.Add(1)
 					continue
 				}
@@ -206,15 +219,16 @@ func backfillVariants(ctx context.Context, database *db.DB, store media.Store, l
 					logger.Warn("variant backfill fetch failed", "media_id", src.MediaID, "error", err)
 					continue
 				}
-				variants, err := media.ResizeWidthsJPEG(original, widths, 82)
-				if errors.Is(err, media.ErrVariantWidth) {
-					skipped.Add(1)
-					continue
-				}
-				if err != nil {
-					failed.Add(1)
-					logger.Warn("variant backfill encode failed", "media_id", src.MediaID, "error", err)
-					continue
+				var variants map[int][]byte
+				if len(widths) > 0 {
+					variants, err = media.ResizeWidthsJPEG(original, widths, 82)
+					if errors.Is(err, media.ErrVariantWidth) {
+						variants = nil
+					} else if err != nil {
+						failed.Add(1)
+						logger.Warn("variant backfill encode failed", "media_id", src.MediaID, "error", err)
+						continue
+					}
 				}
 				for width, data := range variants {
 					if err := store.Put(ctx, media.ThumbVariantKey(src.ThumbKey, width), data, "image/jpeg"); err != nil {
@@ -223,6 +237,39 @@ func backfillVariants(ctx context.Context, database *db.DB, store media.Store, l
 						continue
 					}
 					done.Add(1)
+				}
+				if webp == nil {
+					continue
+				}
+				// 512 缩略图已在 R2；用它生成 base 与 hero，避免再解一次原图。
+				thumb, err := fetch(ctx, store, src.ThumbKey, 8<<20)
+				if err != nil {
+					webpFailed.Add(1)
+					logger.Warn("webp backfill thumb fetch failed", "media_id", src.MediaID, "error", err)
+				} else {
+					if err := encodeAndStoreWebP(ctx, store, webp, media.WebPBaseKey(src.ThumbKey), thumb); err != nil {
+						webpFailed.Add(1)
+						logger.Warn("webp backfill base failed", "media_id", src.MediaID, "error", err)
+					} else {
+						webpDone.Add(1)
+					}
+					if hero, err := media.HeroJPEG(thumb, 420, 70); err != nil {
+						webpFailed.Add(1)
+						logger.Warn("webp backfill hero resize failed", "media_id", src.MediaID, "error", err)
+					} else if err := encodeAndStoreWebP(ctx, store, webp, media.WebPHeroKey(src.ThumbKey), hero); err != nil {
+						webpFailed.Add(1)
+						logger.Warn("webp backfill hero failed", "media_id", src.MediaID, "error", err)
+					} else {
+						webpDone.Add(1)
+					}
+				}
+				for width, data := range variants {
+					if err := encodeAndStoreWebP(ctx, store, webp, media.WebPVariantKey(src.ThumbKey, width), data); err != nil {
+						webpFailed.Add(1)
+						logger.Warn("webp backfill width failed", "media_id", src.MediaID, "width", width, "error", err)
+						continue
+					}
+					webpDone.Add(1)
 				}
 			}
 		}()
@@ -238,6 +285,15 @@ send:
 	close(jobs)
 	wg.Wait()
 	logger.Info("variant backfill done", "candidates", len(sources), "variants", done.Load(),
+		"webp_variants", webpDone.Load(), "webp_failed", webpFailed.Load(),
 		"skipped_sources", skipped.Load(), "failed", failed.Load())
 	return nil
+}
+
+func encodeAndStoreWebP(ctx context.Context, store media.Store, enc *media.WebPEncoder, key string, jpegData []byte) error {
+	data, err := enc.Encode(ctx, jpegData)
+	if err != nil {
+		return err
+	}
+	return store.Put(ctx, key, data, "image/webp")
 }

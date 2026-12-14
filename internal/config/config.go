@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/url"
 	"os"
 	"strconv"
@@ -41,6 +42,10 @@ const (
 	defaultMediaDim      = 8000
 	defaultFaceProbeCmd  = "python3 tools/face_probe.py"
 	defaultFaceProbeTime = 8 * time.Second
+	// WebP 衍生图：只在 cwebp 可用时生成/协商；缺失时静默回落 JPEG。
+	defaultWebPQuality = 80
+	defaultWebPBinary  = "cwebp"
+	defaultWebPTimeout = 10 * time.Second
 	// defaultTencentFaceTimeout 覆盖一次完整合规判定（标签 + 活体两次调用）。
 	defaultTencentFaceTimeout = 8 * time.Second
 	defaultTencentRegion      = "ap-guangzhou"
@@ -91,6 +96,14 @@ type Config struct {
 	ReadCacheBytes   int64
 	MediaMaxPixels   int64
 	MediaMaxDim      int
+	// WebP 衍生图：WEBP_ENABLED=false 或 cwebp 缺失时只服务 JPEG。
+	// Quality 只影响衍生图，不影响原图；Timeout 限制单次 cwebp 子进程。
+	WebPEnabled bool
+	WebPQuality int
+	WebPBinary  string
+	WebPTimeout time.Duration
+	// PPROFAddr 非空时在独立 listener 暴露 net/http/pprof；只允许 loopback。
+	PPROFAddr string
 	// HEIC/HEIF 通过 heif-convert 子进程转 PNG 后进入统一 JPEG 管线；
 	// 关闭时保持旧的「请转 JPEG」提示。ConvertPath 默认 heif-convert。
 	HEICEnabled     bool
@@ -299,6 +312,41 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	}
 	if cfg.MediaMaxDim < 1000 || cfg.MediaMaxDim > 12000 {
 		errs = append(errs, errors.New("config: MEDIA_MAX_DIMENSION must be between 1000 and 12000"))
+	}
+	if v, err := parseBool(getenv("WEBP_ENABLED"), true); err != nil {
+		errs = append(errs, fmt.Errorf("config: WEBP_ENABLED: %w", err))
+	} else {
+		cfg.WebPEnabled = v
+	}
+	if v, err := parseInt64(getenv("WEBP_QUALITY"), defaultWebPQuality); err != nil {
+		errs = append(errs, fmt.Errorf("config: WEBP_QUALITY: %w", err))
+	} else {
+		cfg.WebPQuality = int(v)
+	}
+	if cfg.WebPQuality < 1 || cfg.WebPQuality > 100 {
+		errs = append(errs, errors.New("config: WEBP_QUALITY must be between 1 and 100"))
+	}
+	cfg.WebPBinary = strings.TrimSpace(get("WEBP_BIN", defaultWebPBinary))
+	if cfg.WebPBinary == "" {
+		errs = append(errs, errors.New("config: WEBP_BIN must not be empty"))
+	}
+	if v, err := parseDuration(getenv("WEBP_TIMEOUT"), defaultWebPTimeout); err != nil {
+		errs = append(errs, fmt.Errorf("config: WEBP_TIMEOUT: %w", err))
+	} else {
+		cfg.WebPTimeout = v
+	}
+	if cfg.WebPTimeout < time.Second || cfg.WebPTimeout > time.Minute {
+		errs = append(errs, errors.New("config: WEBP_TIMEOUT must be between 1s and 60s"))
+	}
+	// pprof 只允许 loopback，避免把堆/协程快照暴露到公网。
+	cfg.PPROFAddr = strings.TrimSpace(getenv("PPROF_ADDR"))
+	if cfg.PPROFAddr != "" {
+		host, _, err := net.SplitHostPort(cfg.PPROFAddr)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("config: PPROF_ADDR: %w", err))
+		} else if host != "127.0.0.1" && host != "localhost" && host != "::1" {
+			errs = append(errs, errors.New("config: PPROF_ADDR must bind to loopback (127.0.0.1, localhost or ::1)"))
+		}
 	}
 	// 缩略图磁盘缓存（只缓存 thumb，原图不落盘）：目录为空=关闭；上限默认 256MiB。
 	cfg.MediaCacheDir = strings.TrimSpace(getenv("MEDIA_CACHE_DIR"))
