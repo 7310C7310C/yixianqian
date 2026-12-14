@@ -3,7 +3,7 @@
 <!-- doc-meta
 owner: maintainer
 status: current
-last_verified: 2026-12-14
+last_verified: 2026-12-15
 sources:
   - deploy/**
   - .env.example
@@ -103,8 +103,9 @@ curl -sS https://next.nantou.love/healthz
 ## 3. 健康检查与回滚
 
 ```sh
+# version 只在本机直连（无 X-Real-IP）返回，期望 staging-<最近一次代码部署提交>；公网只返回 status/db。
 curl -sS http://127.0.0.1:8093/healthz
-curl -sS https://next.nantou.love/healthz   # 期望 version=staging-<最近一次代码部署提交>
+curl -sS https://next.nantou.love/healthz
 # 注意：docs-only 提交只推进 deployed.sha，不重启；healthz 可能小于 repo HEAD。
 systemctl status yixianqian-next-test --no-pager
 journalctl -u yixianqian-next-test -n 50 --no-pager

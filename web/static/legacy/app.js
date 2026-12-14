@@ -2573,28 +2573,6 @@ const yxqApp = createApp({
         tryGetCode();
       });
     }
-    // 用 code 换取登录态，返回 'ok' | 'need_register' | 'error'
-    async function loginWithCode(code) {
-      try {
-        const data = await api('/api/auth/feishu?code=' + code);
-        user.value = data.user;
-        user.value.anon_left = data.user.anon_left || 0;
-        user.value.real_left = data.user.real_left || 0;
-        hist.replace({page: page.value}, window.location.pathname);
-        await loadHome();
-        restoreDeck();
-        return 'ok';
-      } catch (e) {
-        if (e.message.includes('尚未注册')) {
-          // 未注册：展示「预报名认领」面板（微信/浏览器先填过表的用户）；新用户走机器人注册
-          loggingIn.value = false;
-          loginError.value = true;
-          showClaim.value = true;
-          return 'need_register';
-        }
-        return 'error';
-      }
-    }
     // 预报名认领：重新取飞书 code，连同 手机号+姓名 提交后端合并到预填记录；返回 true=认领成功
     async function submitClaim() {
       const name = (claimName.value || '').trim();
@@ -2659,30 +2637,6 @@ const yxqApp = createApp({
       // 2. 无会话：交给 v2 登录页，不再走飞书免登
       goLogin();
       return;
-
-      // 2b. 飞书内：网页免登（静默，不弹授权页）；偶发抖动时自动重试，最多 3 次
-      if (isInFeishu()) {
-        let loggedInOk = false;
-        for (let attempt = 0; attempt < 3; attempt++) {
-          loginTip.value = attempt === 0 ? '飞书登录中...' : `网络较慢，正在自动重试（第 ${attempt + 1}/3 次）...`;
-          const silentResult = await getFeishuSilentCode(6000);
-          if (silentResult && silentResult.code) {
-            const r = await loginWithCode(silentResult.code);
-            if (r === 'ok' || r === 'need_register') { loggedInOk = true; break; }
-          }
-          if (attempt < 2) await new Promise(res => setTimeout(res, 700));
-        }
-        if (loggedInOk) { loggingIn.value = false; return; }
-        // 多次免登仍失败：显示错误 + 个人版引导（纯个人版无团队身份会走到这里）
-        loginError.value = true;
-        showPersonalGuide.value = true;
-        loginErrorMessage.value = '多次登录失败。若你使用的是飞书个人版（尚未创建或加入团队），网页版需要团队身份，请按下方指引创建免费团队后再进入。';
-        loggingIn.value = false;
-        return;
-      }
-
-      // 3. 外部浏览器且无会话：提示重新登录
-      loginError.value = true; loggingIn.value = false;
     }
     function retryLogin() { showPersonalGuide.value = false; loginError.value = false; doLogin(); }
 

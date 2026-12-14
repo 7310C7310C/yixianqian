@@ -7,7 +7,22 @@
 set -uo pipefail
 
 REPO=${REPO:-7310C7310C/yixianqian}
-HEALTH_URL=${HEALTH_URL:-https://next.nantou.love/healthz}
+HEALTH_URL_LOOPBACK=http://127.0.0.1:8093/healthz
+HEALTH_URL_PUBLIC=https://next.nantou.love/healthz
+# 公网 /healthz 经 nginx 带 X-Real-IP 时隐藏 version（只给本机直连），
+# 所以优先用本机 loopback；不在 server1 时回退公网，后面会快速报错提示。
+if [[ -z ${HEALTH_URL:-} ]]; then
+  if [[ -n ${YXQ_HEALTH_URL:-} ]]; then
+    HEALTH_URL=$YXQ_HEALTH_URL
+  else
+    loop_body=$(curl -fsS --max-time 2 "$HEALTH_URL_LOOPBACK" 2>/dev/null || true)
+    if [[ $loop_body == *'"version"'* ]]; then
+      HEALTH_URL=$HEALTH_URL_LOOPBACK
+    else
+      HEALTH_URL=$HEALTH_URL_PUBLIC
+    fi
+  fi
+fi
 CI_TIMEOUT=${CI_TIMEOUT:-1200}
 HEALTH_TIMEOUT=${HEALTH_TIMEOUT:-900}
 POLL=${POLL:-10}
@@ -15,6 +30,29 @@ SHA=${1:-$(git rev-parse HEAD 2>/dev/null || true)}
 
 die() { echo "deploy-wait: $*" >&2; exit 1; }
 log() { printf '[%s] %s\n' "$(date +%H:%M:%S)" "$*"; }
+
+# 公网 /healthz 隐藏 version 时仍返回 {"status":"ok","db":"ok"}；
+# 这种响应永远等不到 staging-<sha>，直接失败比耗到 HEALTH_TIMEOUT 更快。
+is_status_json_without_staging() {
+  printf '%s' "$1" | python3 -c '
+import json, sys
+raw = sys.stdin.read()
+try:
+    data = json.loads(raw)
+except Exception:
+    raise SystemExit(1)
+if not isinstance(data, dict) or "status" not in data:
+    raise SystemExit(1)
+raise SystemExit(0 if "staging-" not in raw else 1)
+' 2>/dev/null
+}
+
+die_if_hidden_version_status() {
+  local body=$1
+  if [[ -n $body ]] && is_status_json_without_staging "$body"; then
+    die "healthz=$HEALTH_URL 返回 JSON 状态响应但没有 staging- 版本（公网 /healthz 隐藏 version）；请在 server1 运行，或设置 YXQ_HEALTH_URL/HEALTH_URL=$HEALTH_URL_LOOPBACK"
+  fi
+}
 
 [[ -n $SHA ]] || die "usage: tools/agent/deploy_wait.sh [sha]"
 # gh run list --commit 需要完整 SHA；短 SHA 会返回空。
@@ -128,6 +166,7 @@ range_has_code() {
 }
 
 body=$(curl -fsS --max-time 5 "$HEALTH_URL" 2>/dev/null || true)
+die_if_hidden_version_status "$body"
 current_sha=$(printf '%s' "$body" | grep -o 'staging-[0-9a-f]\{7,\}' | head -1 | sed 's/^staging-//')
 needs_wait=0
 if [[ -n $current_sha && $current_sha != "$SHA" ]] && git rev-parse --verify --quiet "$current_sha^{commit}" >/dev/null 2>&1; then
@@ -152,6 +191,7 @@ while ((SECONDS < deadline)); do
     log "PASS healthz=$body"
     exit 0
   fi
+  die_if_hidden_version_status "$body"
   log "healthz=${body:-<no response>}"
   sleep "$POLL"
 done
