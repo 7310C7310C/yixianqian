@@ -30,7 +30,8 @@ from pathlib import Path
 DEFAULT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_BUDGETS = Path(__file__).resolve().parent / "budgets.json"
 
-VERSION_RE = re.compile(r'const\s+assetVersion\s*=\s*"([0-9]+)"')
+VERSION_RE = re.compile(r'const\s+assetVersion\s*=\s*"([0-9a-f]{4,16})"')
+GENERATED_VERSION = "internal/httpserver/asset_version_generated.go"
 MARKERS = (
     b"__YXQ_AUTHENTICATED__=false;",
     b"__YXQ_VERSION_VALUE__",
@@ -45,10 +46,14 @@ class GuardError(RuntimeError):
 
 
 def asset_version(root: Path) -> str:
-    text = (root / "internal/httpserver/templates.go").read_text(encoding="utf-8")
+    path = root / GENERATED_VERSION
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise GuardError(f"读取 {GENERATED_VERSION} 失败：{exc}") from exc
     match = VERSION_RE.search(text)
     if not match:
-        raise GuardError("internal/httpserver/templates.go 缺少 assetVersion 常量")
+        raise GuardError(f"{GENERATED_VERSION} 缺少 16 位以内十六进制 assetVersion 常量")
     return match.group(1)
 
 

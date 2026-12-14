@@ -1,3 +1,5 @@
+//go:generate go run ../../tools/assetversion
+
 package httpserver
 
 import (
@@ -12,55 +14,6 @@ import (
 	"github.com/7310C7310C/yixianqian/internal/db"
 	webassets "github.com/7310C7310C/yixianqian/web"
 )
-
-// assetVersion is the cache-busting query value for static assets referenced by
-// templates. Static files are served with public, max-age=3600, so a stylesheet
-// change would otherwise stay stale in browsers for an hour after deploy. Bump
-// this whenever web/static content referenced from templates changes; module
-// CSS @import lines carry the same value and must be bumped together.
-// Batch10: 15 invalidates edge/browser immutable caches for the shell assets.
-// Batch11 (landing scan-guard + viewer overlay removal): 28 invalidated the new
-// home.css/home.js pair and the regenerated critical CSS / root render.
-// Batch12 (welcome merge + scan-safe login/activate/password/register-done +
-// viewer photos_meta): 29 invalidated the auth.css/public-copy.js pair and the
-// regenerated app.min.js/app.css.
-// Batch12b (scan-safe public GET error pages + app.js /welcome cleanup): 30.
-// Batch13 (scan-safe /register form: server-generated ASCII copy catalog +
-// register.js): 31.
-// Batch14 (viewer arrows + loop): 32 invalidated app.css / app.min.js.
-// 2026-10-28 (brand favicon): 34 invalidated the placeholder favicon.svg and
-// added the v1 heart icon set (svg/png/ico) to the template links.
-// 2026-10-28 (remove self-card hint): 35 invalidated app.css / app.min.js /
-// app.render.js after dropping the redundant first-card bubble.
-// 2026-10-29 (brand splash): 50 invalidated index/app.css/app.min.js after reverting
-// the static island and adding the pure heart + 一线牵 splash.
-// 2026-10-29 (old hero restore): 51 invalidated index/app.css/app.min.js after
-// removing the brand splash and returning to the pre-static-island hero.
-// 2026-10-29 (login dialog + register regions/QR): 52 invalidated home.css/
-// home.js/register.css/register.js/admin.css and added the register.js region
-// loader. 53 covered the review fixes to home.js/register.js; 54 covers the
-// house/car notes, QR long-press gate and unified image-format changes. 55
-// covered the SPA compression white-fill fix. 56 covers the photo preview,
-// simplified hints, church province/city and QR compression changes. 57
-// covered the CSP/preview/feedback fixes. 58 covers the region focus/church
-// revert changes. 65 covers the self-card photo sync. 66 dropped the matching
-// group/one-to-one status tags from the activity list cards; 67 also covers the
-// activity detail card and the empty meta row on my-groups cards. 68 blocked
-// the volunteer-selection entry until check-in and hid self sign-in when the
-// activity has no valid code; 69 keeps the ended-activity defense and requires
-// a real 4-digit code. Keep admin @import values in sync.
-// 83 makes card-owner message feed items click into the highlighted thread.
-// 2026-11-03 (viewer keyboard arrows): 108 invalidated app.min.js; arrow keys in
-// the fullscreen viewer now only change photos, never the underlying card.
-// 109 removed the hearts badge (anonymous/real-name quota) from the cards page top.
-// 2026-11-05 (ended activity cards): 112 greyed ended/cancelled activity cards;
-// 113 switched them from grayscale to muted color after PM feedback.
-// 114 gave the 「已结束」 tag a neutral dark background; 115 softened it to a muted rose
-// chip; 116 uses a red-family chip with white text after PM feedback on the light theme.
-// 135 refreshes unread counts from read-all/clear responses.
-// 170 covers the brotli/gzip/identity negotiation: same URLs now return a
-// different encoding per Accept-Encoding, so every immutable URL must change.
-const assetVersion = "170"
 
 // MediaView is the minimal media representation exposed to templates.
 type MediaView struct {

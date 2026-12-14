@@ -338,7 +338,7 @@ sources: []
 | `all` | `ci` |
 | `asset-version-check` | — |
 | `build` | `generate` |
-| `ci` | `fmt-check static-gzip-check generate static-brotli-check spa-check docs-check asset-version-check perf-budget vet test test-migration build` |
+| `ci` | `fmt-check static-gzip-check asset-version-check generate static-brotli-check spa-check docs-check perf-budget vet test test-migration build` |
 | `deploy-wait` | — |
 | `docs-check` | — |
 | `docs-check-stale` | — |
@@ -352,7 +352,7 @@ sources: []
 | `perf-budget` | — |
 | `perf-guard-test` | — |
 | `perf-lcp` | — |
-| `prepush` | `fmt-check static-gzip-check generate static-brotli-check spa-check docs-check docs-check-stale asset-version-check perf-budget perf-guard-test vet build` |
+| `prepush` | `fmt-check static-gzip-check asset-version-check generate static-brotli-check spa-check docs-check docs-check-stale perf-budget perf-guard-test vet build` |
 | `review-packet` | — |
 | `run` | — |
 | `seed` | — |
@@ -389,6 +389,7 @@ sources: []
 | `cmd/thumbwarm` | main | Command thumbwarm 预热缩略图磁盘缓存：把 media 表里所有 thumb 从 R2 拉到 |
 | `cmd/token` | main | Command token issues a one-time activation URL for an existing user or for a |
 | `deploy` | — | — |
+| `internal/assetversion` | assetversion | Package assetversion derives the cache-busting version for embedded static |
 | `internal/auth` | auth | — |
 | `internal/config` | config | Package config is the single entry point for environment configuration. |
 | `internal/db` | db | — |

@@ -1,8 +1,5 @@
-@import url("/static/admin.css?v=170");
-
-/* @import 的版本参数须与 httpserver.assetVersion 同步提升。 */
-
-/* 用户详情：资料分组、审核表单、照片墙（Phase B/C） */
+/* 用户详情：资料分组、审核表单、照片墙（Phase B/C）
+   admin.css 由 layout 在管理台页面自动加载，不再用 @import 耦合版本。 */
 
 .admin-user-detail .admin-detail-grid {
   display: grid;

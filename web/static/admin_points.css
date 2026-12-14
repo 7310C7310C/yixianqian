@@ -1,8 +1,5 @@
-@import url("/static/admin.css?v=170");
-
-/* @import 的版本参数须与 httpserver.assetVersion 同步提升。 */
-
-/* 麦穗管理：统一用 admin.css 的 chips / 分区 / 记录卡。 */
+/* 麦穗管理：统一用 admin.css 的 chips / 分区 / 记录卡。
+   admin.css 由 layout 在管理台页面自动加载，不再用 @import 耦合版本。 */
 
 .admin-points-tabs {
   margin: 0;

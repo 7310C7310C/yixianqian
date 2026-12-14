@@ -38,7 +38,7 @@ sources:
 - migration 只增不改；回滚 binary 不等于回滚 schema；生产大表索引另行走手工窗口。
 - staging 验证先于生产；生产切换、删数据、凭证/权限变更、验收勾选必须 PM 批准。
 - 不 force-push、不重写已推送历史；commit message 用简体中文，并带 `Docs:` 或 `Docs-Impact: none（理由）`。
-- 改动 `web/static/**`（含生成物）必须在同一提交 bump `internal/httpserver/templates.go` 的 `assetVersion`，并同步 admin CSS `@import`。
+- 改动 `web/static/**`（含生成物）必须重新运行 `go generate ./...` 生成内容哈希 `assetVersion`；不要手改 `internal/httpserver/asset_version_generated.go`，也不要再引入 admin CSS `@import` 版本耦合。CI 在 `generate` 之前跑 `go run ./tools/assetversion -check`。
 - 公开匿名页的扫描防护契约（除 `<title>` 外源码 0 汉字、引用 CSS/JS 0 汉字）不得回退；新增公开页先看 `docs/DECISIONS.md`。
 
 ## 标准交付流水线
@@ -46,7 +46,7 @@ sources:
 顺序固定：**改 → 本地验证 → commit → push → CI 绿 → 自动部署 → 部署后 smoke → 批次报告**。
 
 1. **改**：小改动在 `main`；较大改动用独立 worktree/分支，维护者本地合并后 push。
-2. **本地验证**：每个 edit 后 `make fast`；每个 commit 前 `make ci` 一次；push 前必跑 `make prepush`，且必须在**最后一次改动之后**跑。注意 `make ci` 不包含 `docs-check-stale`，只有 `make prepush` 包含；static/JS 改动后漏跑 prepush 会让 Docs workflow 红。`prepush`/`ci` 都跑 `generate` + `static-brotli-check`，确保 `.br` 生成门禁没被误删。
+2. **本地验证**：每个 edit 后 `make fast`；每个 commit 前 `make ci` 一次；push 前必跑 `make prepush`，且必须在**最后一次改动之后**跑。注意 `make ci` 不包含 `docs-check-stale`，只有 `make prepush` 包含；static/JS 改动后漏跑 prepush 会让 Docs workflow 红。`prepush`/`ci` 都先跑 `asset-version-check` 再 `generate` + `static-brotli-check`：生成文件过期必须先红，不能让 generate 静默修好。
 3. **commit**：简体中文；带 `Docs:` 或 `Docs-Impact: none（理由）`；改 `docs/PRODUCT.md` 必须带 `PM-Approved: <摘要>`。
 4. **push**：常规/高风险须在 push 前拿到独立 Reviewer 对本地 commit 的 PASS；低风险快速通道（纯文案/样式/排序/静态资源，不涉 auth/权限/数据/API/schema/支付）可自测 + smoke 后直接 push，并在 commit 说明范围与风险。
 5. **CI 绿**：最近一次**代码**提交的 `lint-build`/`unit`/`integration`（docs-only 不触发 CI）；`integration` 三库并行（`internal/db` + httpserver 按测试名奇偶分片）。`Docs` 每次 push 跑 stale：命中 `sources` 的文件必须在**同一提交**更新对应文档，trailer 不豁免；旧 commit 的 Docs 红不会因后续 docs-only 提交消失。

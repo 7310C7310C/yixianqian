@@ -24,6 +24,7 @@
   <link rel="stylesheet" href="/static/app.css?v={{assetVersion}}">
   <link rel="stylesheet" href="/static/shell.css?v={{assetVersion}}">
   {{end}}
+  {{if and .ActiveNav (ne .PageCSS "admin.css")}}<link rel="stylesheet" href="/static/admin.css?v={{assetVersion}}">{{end}}
   {{if .PageCSS}}<link rel="stylesheet" href="/static/{{.PageCSS}}?v={{assetVersion}}">{{end}}
 </head>
 <body class="shell-body{{if .ActiveNav}} admin-shell{{end}}{{if .PublicLanding}} public-landing home-pending{{end}}{{if .LoginOpen}} login-open{{end}}{{if .ScanSafe}} scan-safe copy-pending{{end}}"{{if .CopyPage}} data-copy-page="{{.CopyPage}}"{{end}}{{if .ErrorCode}} data-error-code="{{.ErrorCode}}"{{end}}{{if .CopyJSON}} data-copy-json="{{.CopyJSON}}"{{end}}{{if .LoginError}} data-login-error="{{.LoginError}}"{{end}}{{if .LoginNotice}} data-login-notice="{{.LoginNotice}}"{{end}}{{if .PublicLanding}} data-asset-version="{{assetVersion}}"{{end}}>

@@ -24,7 +24,7 @@ sources:
 | `index.html` + `pages/*.html` | `app.render.js` + `pages/*.render.js` + manifest | `tools/spa_precompile` |
 | Vant 4.8.7 | `lib/vant.subset.min.{js,css}` | `tools/spa_vendor` |
 | `app.css` | `app.critical.css` | `tools/css_split` |
-| `web/static/**` 文本资源 | `.gz`（提交）+ `.br`（构建生成、不提交）预压缩变体 | `make static-gzip` + `make static-brotli` |
+| `web/static/**` | 内容哈希 → `asset_version_generated.go`；文本资源 → `.gz`（提交）+ `.br`（构建生成、不提交） | `tools/assetversion` + `make static-gzip` + `make static-brotli` |
 
 改完静态源的固定顺序：
 
@@ -37,19 +37,19 @@ cd tools/spa_precompile && npm ci && npm run build && cd ../..
 cd tools/spa_vendor && npm ci && npm run build && cd ../..
 # 4) 改 CSS（如需 critical）
 cd tools/css_split && python3 build.py && cd ../..
-# 5) 重生 .gz/.br 与门禁
+# 5) 重生 .gz/.br、assetVersion 与门禁
 make static-gzip
 make static-brotli
+go generate ./...          # 重写 internal/httpserver/asset_version_generated.go
 make spa-check
 make static-gzip-check
 make static-brotli-check
 make ci
 ```
 
-- `make prepush`/`make ci` 内部先 `go generate` 生成 `.br`，随后跑 `static-brotli-check`（`.br` 仍 gitignore）。
-- 任何 `web/static/**` 变更都要 bump `internal/httpserver/templates.go` 的 `assetVersion`，并同步 admin CSS `@import`；`make ci`/CI 会跑 `tools/check_asset_version.py`。
-- `make spa-check` 用 Go/Python 校验 manifest/sha/bytes，不依赖 Node；`make spa-check-node` 只在开发机重建后复核。
-- 生成物必须提交；不要手改 `app.min.js`、`app.render.js`、`pages/*.render.js`、manifest、`.gz` 或 `.br`（`.br` 构建生成）。
+- `assetVersion` 是 `web/static` 的内容哈希（排序路径 + NUL + 内容，跳过 `.gz`/`.br`，SHA-256 前 6 位），由 `tools/assetversion` 生成；不要再手工改常量或给 admin CSS 加 `@import` 版本参数。
+- `make prepush`/`make ci` 先跑 `asset-version-check` 再 `go generate`：生成文件过期时先红，避免 generate 静默修好；随后 `static-brotli-check`（`.br` 仍 gitignore）。
+- `make spa-check` 用 Go/Python 校验 manifest/sha/bytes，不依赖 Node；`make spa-check-node` 只在开发机重建后复核。生成物必须提交；不要手改 `app.min.js`、`app.render.js`、`pages/*.render.js`、manifest、`.gz`、`asset_version_generated.go` 或 `.br`（`.br` 构建生成）。
 
 ## 2. 常见陷阱
 
@@ -57,7 +57,7 @@ make ci
 - `@vue/compiler-dom` 必须与 `web/static/legacy/lib/vue.global.prod.js` 完全一致（当前 3.4.27，`package-lock.json` 锁定）；升级 Vue 必须同步重建。
 - 不要生成 sourcemap 到 `web/`（会被 `go:embed` 发布）；需要时写 `/tmp`。
 - 不要退回 `vant.full.min.*`；不要把 25 个页面模板塞回根包；不要静态 `defer` 主脚本或把大段 CSS/JS 内联回壳。
-- 模板改动未重建会让 `TestPageChunksMatchTemplates`、`TestGeneratedBundleHashes`、`TestVantSubsetCoversTemplate` 变红。
+- 模板改动未重建会让 `TestPageChunksMatchTemplates`、`TestGeneratedBundleHashes`、`TestVantSubsetCoversTemplate` 变红；`web/static` 改动未重生成会让 `TestAssetVersionMatchesStaticContent` 与 `asset-version-check` 变红。
 
 ## 3. 性能护栏
 

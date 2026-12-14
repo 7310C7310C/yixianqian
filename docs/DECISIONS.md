@@ -92,8 +92,8 @@ sources: []
 ## 4. 性能与前端
 
 ### 4.1 首载预算与生成物
-- 决策：首载 gzip 预算在 `tools/perf/budgets.json`，每项基线 +10%，超限 CI 红，只能手工改并走 Review；SPA 生成物提交仓库，部署/CI 不依赖 Node；任何 `web/static/**` 变更 bump `assetVersion` 并同步 admin CSS `@import`；生成物走 `make spa-check`。
-- 不要做：不改预算代替优化；不手改生成物；不把 app.css/app.min.js/app.render.js 大段内联回壳；不退回 `vant.full.min.*`。验证：`make perf-budget`、`make spa-check`。
+- 决策：首载 gzip 预算在 `tools/perf/budgets.json`，每项基线 +10%，超限 CI 红，只能手工改并走 Review；SPA 生成物提交仓库，部署/CI 不依赖 Node；`assetVersion` 由 `web/static` 内容哈希自动生成（`go generate`，见 `internal/assetversion`），CI 在 `generate` 之前校验生成物；admin CSS 不再用 `@import` 版本耦合；生成物走 `make spa-check`。
+- 不要做：不改预算代替优化；不手改生成物；不手工 bump `assetVersion`；不给 admin CSS 加 `@import` 版本参数；不把 app.css/app.min.js/app.render.js 大段内联回壳；不退回 `vant.full.min.*`。验证：`make perf-budget`、`make spa-check`、`go run ./tools/assetversion -check`。
 
 ### 4.2 边缘、缓存与 SSE
 - 决策：server2 upstream keepalive、`proxy_http_version 1.1`、TLS session ticket；server1 `/static/` gzip/identity 分键缓存；`/legacy/api` 禁止边缘 `proxy_cache`，cache key 不含 `$cookie_`；home/cards 10s 进程内读缓存 + 写后 epoch++；媒体 ETag/304；热索引 0008–0010 只增不改。通知 SSE 用 PostgreSQL `LISTEN/NOTIFY`（应用写通知/已读时同事务 `pg_notify`）+ 30s 兜底/15s 心跳。

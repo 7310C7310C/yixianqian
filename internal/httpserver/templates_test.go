@@ -3,7 +3,6 @@ package httpserver
 import (
 	"bytes"
 	"io/fs"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -184,8 +183,6 @@ func TestTemplatesVersionStaticAssets(t *testing.T) {
 	for name, want := range map[string]string{
 		"templates/pages/admin_matching_group.tmpl":    `/static/admin_matching.js?v={{assetVersion}}`,
 		"templates/pages/admin_matching_onetoone.tmpl": `/static/admin_matching.js?v={{assetVersion}}`,
-		"static/admin_points.css":                      `/static/admin.css?v=` + assetVersion + `"`,
-		"static/admin_user_detail.css":                 `/static/admin.css?v=` + assetVersion + `"`,
 	} {
 		body, err := fs.ReadFile(webassets.FS, name)
 		if err != nil {
@@ -197,30 +194,38 @@ func TestTemplatesVersionStaticAssets(t *testing.T) {
 	}
 }
 
-// TestStaticCSSImportVersionMatches 防止模块 CSS 的 @import 版本漂移：
-// @import 里的版本与 httpserver.assetVersion 不一致时，部署后浏览器仍会命中
-// 上一版 admin.css（静态资源 max-age=3600），样式改动看不到。
-func TestStaticCSSImportVersionMatches(t *testing.T) {
-	names, err := fs.Glob(webassets.FS, "static/*.css")
+// TestLayoutLoadsAdminCSSOnce 覆盖管理台公共样式的唯一加载点：PageCSS 不是
+// admin.css 的页面（如麦穗/用户详情）由 layout 补 admin.css，已经是 admin.css
+// 的页面不得重复；模块 CSS 不再用 @import 版本参数耦合。
+func TestLayoutLoadsAdminCSSOnce(t *testing.T) {
+	tpl, err := LoadTemplates()
 	if err != nil {
 		t.Fatal(err)
 	}
-	importRE := regexp.MustCompile(`@import\s+url\("(/?static/[^"?]+)\?v=([^"]*)"\)`)
-	seen := 0
-	for _, name := range names {
-		body, err := fs.ReadFile(webassets.FS, name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, match := range importRE.FindAllStringSubmatch(string(body), -1) {
-			seen++
-			if match[2] != assetVersion {
-				t.Fatalf("%s imports %s?v=%s, want assetVersion=%s", name, match[1], match[2], assetVersion)
+	adminLink := `/static/admin.css?v=` + assetVersion + `"`
+	for _, tc := range []struct {
+		name    string
+		pageCSS string
+		wantCSS string
+	}{
+		{name: "admin", pageCSS: "admin.css", wantCSS: `/static/admin.css?v=`},
+		{name: "points", pageCSS: "admin_points.css", wantCSS: `/static/admin_points.css?v=`},
+		{name: "user detail", pageCSS: "admin_user_detail.css", wantCSS: `/static/admin_user_detail.css?v=`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			data := PageData{Title: "管理", PageCSS: tc.pageCSS, ActiveNav: "admin"}
+			if err := tpl.Render(&buf, "error", data); err != nil {
+				t.Fatal(err)
 			}
-		}
-	}
-	if seen == 0 {
-		t.Fatal("no versioned @import found; cache-busting guard is ineffective")
+			html := buf.String()
+			if got := strings.Count(html, adminLink); got != 1 {
+				t.Fatalf("admin.css link count = %d, want 1", got)
+			}
+			if !strings.Contains(html, tc.wantCSS) {
+				t.Fatalf("layout missing page stylesheet %q", tc.wantCSS)
+			}
+		})
 	}
 }
 

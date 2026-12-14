@@ -48,7 +48,7 @@ server1 的 `yxq-autodeploy.timer` 每 60 秒检查 `origin/main`：
 - 与 `/opt/yixianqian-next/deployed.sha` 相同 → 退出。
 - 不同 → 要求该范围代码提交的 CI（`lint-build`/`unit`/`integration`）与 Docs 均 success；
   `integration` 用三个独立测试库并行跑 `internal/db` 与按测试名奇偶分片的
-  `internal/httpserver`（各 `-p 1 -race`）；`lint-build` 不装 HEIC 转换器；`lint-build` 跑 `go generate` + `static_brotli -check`（.br 门禁）。
+  `internal/httpserver`（各 `-p 1 -race`）；`lint-build` 不装 HEIC 转换器；`lint-build` 跑 `assetversion -check` → `go generate` → `static_brotli -check`（版本/`.br` 门禁）。
   再执行 gofmt/vet → 构建 3 个 binary（server/migrate/piirotate）→ 备份 `server.prev` → 切换 → **先跑 `bin/migrate`**（`AUTO_MIGRATE=false`，失败不重启）→ 若 `PII_SECRET` 存在：备份 DB → stop → migrate → piirotate → start → 轮询 `/healthz`；轮换成功后禁止回滚旧二进制。
 - 失败不写 `deployed.sha`；切换后失败自动用 `server.prev` 回滚并重启。
 - 部署闸：代码提交必须含 `Reviewed-By: <reviewer>`；docs-only 豁免；`--force` 仅限回滚/热修。

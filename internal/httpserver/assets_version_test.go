@@ -3,6 +3,7 @@ package httpserver
 import (
 	"bytes"
 	"compress/gzip"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/7310C7310C/yixianqian/internal/assetversion"
 	webassets "github.com/7310C7310C/yixianqian/web"
 )
 
@@ -21,6 +23,26 @@ func readEmbedded(t *testing.T, name string) string {
 		t.Fatalf("read %s: %v", name, err)
 	}
 	return string(raw)
+}
+
+// TestAssetVersionMatchesStaticContent keeps the generated constant honest:
+// editing web/static without running go generate must fail here as well as in
+// tools/assetversion -check (which CI runs before go generate).
+func TestAssetVersionMatchesStaticContent(t *testing.T) {
+	static, err := fs.Sub(webassets.FS, "static")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum, err := assetversion.Sum(static)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum != assetVersion {
+		t.Fatalf("assetVersion = %q, content hash = %q; run go generate ./...", assetVersion, sum)
+	}
+	if !regexp.MustCompile(fmt.Sprintf(`^[0-9a-f]{%d}$`, assetversion.Length)).MatchString(assetVersion) {
+		t.Fatalf("assetVersion = %q, want %d lowercase hex characters", assetVersion, assetversion.Length)
+	}
 }
 
 // The shell must stay small: only the boot flags and the version constants may

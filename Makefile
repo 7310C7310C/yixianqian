@@ -161,19 +161,16 @@ perf-lcp:
 	$(PERF_PYTHON) tools/perf/lcp.py --runs "$(PERF_LCP_RUNS)" --out "$(PERF_LCP_OUT)"
 
 asset-version-check:
-	@if [ -n "$$ASSET_VERSION_BASE" ]; then \
-		python3 tools/check_asset_version.py --base "$$ASSET_VERSION_BASE"; \
-	else \
-		python3 tools/check_asset_version.py; \
-	fi
+	$(GO) run ./tools/assetversion -check
 
 # 快速本地门禁：push 前必跑；全量仍用 make ci（多 test/test-migration）。
-# prepush/ci 先 generate 再 static-brotli-check：.br 是 gitignore 的构建产物，
-# 检查必须对着刚生成的文件；generate 也是 build 的前置，一次 make 只跑一次。
-prepush: fmt-check static-gzip-check generate static-brotli-check spa-check docs-check docs-check-stale asset-version-check perf-budget perf-guard-test vet build
+# asset-version-check 必须在 generate 之前：生成文件过期时先红，不能让
+# generate 静默修好再检查。generate 也生成 .br（gitignore 构建产物），
+# 随后的 static-brotli-check 对着刚生成的文件检查。
+prepush: fmt-check static-gzip-check asset-version-check generate static-brotli-check spa-check docs-check docs-check-stale perf-budget perf-guard-test vet build
 
 # perf-guard-test 由 test-migration 的 discover 统一执行，ci 不重复显式跑。
-ci: fmt-check static-gzip-check generate static-brotli-check spa-check docs-check asset-version-check perf-budget vet test test-migration build
+ci: fmt-check static-gzip-check asset-version-check generate static-brotli-check spa-check docs-check perf-budget vet test test-migration build
 
 # ---- Agent fast path (2026-10-27) -----------------------------------------
 # 每次 edit 后用；只跑受影响的检查，<30s。不是 CI 的替代品。
