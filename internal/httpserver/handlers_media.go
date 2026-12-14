@@ -268,7 +268,7 @@ func (a *App) removeMediaVariantsCtx(ctx context.Context, mediaID, thumbKey stri
 	}
 	a.webpPutMu.Lock()
 	defer a.webpPutMu.Unlock()
-	a.webpDeleted.Store(thumbKey, struct{}{})
+	a.markWebPDeleted(thumbKey)
 	a.removeStoredObject(ctx, mediaID, media.WebPBaseKey(thumbKey))
 	a.removeStoredObject(ctx, mediaID, media.WebPHeroKey(thumbKey))
 	for _, width := range thumbVariantDeleteWidths {

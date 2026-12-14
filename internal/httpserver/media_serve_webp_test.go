@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -75,6 +76,42 @@ func webpTestHas(store *fakeStore, key string) ([]byte, string, bool) {
 	defer store.mu.Unlock()
 	data, ok := store.objects[key]
 	return data, store.types[key], ok
+}
+
+// webpBlockingStore blocks the final Put for one key and records when the
+// delete path reaches its first R2 Remove. Both signals make the
+// worker/delete interleaving observable without relying on cwebp timing.
+type webpBlockingStore struct {
+	*fakeStore
+	blockKey     string
+	putEntered   chan struct{}
+	putRelease   chan struct{}
+	putOnce      sync.Once
+	removeCalled chan struct{}
+	removeOnce   sync.Once
+}
+
+func newWebPBlockingStore(inner *fakeStore, blockKey string) *webpBlockingStore {
+	return &webpBlockingStore{
+		fakeStore:    inner,
+		blockKey:     blockKey,
+		putEntered:   make(chan struct{}),
+		putRelease:   make(chan struct{}),
+		removeCalled: make(chan struct{}),
+	}
+}
+
+func (s *webpBlockingStore) Put(ctx context.Context, key string, data []byte, contentType string) error {
+	if key == s.blockKey {
+		s.putOnce.Do(func() { close(s.putEntered) })
+		<-s.putRelease
+	}
+	return s.fakeStore.Put(ctx, key, data, contentType)
+}
+
+func (s *webpBlockingStore) Remove(ctx context.Context, key string) error {
+	s.removeOnce.Do(func() { close(s.removeCalled) })
+	return s.fakeStore.Remove(ctx, key)
 }
 
 func TestAcceptsWebP(t *testing.T) {
@@ -514,5 +551,107 @@ func TestWebPDeleteTombstoneBlocksLateWorker(t *testing.T) {
 		if _, _, ok := webpTestHas(store, key); ok {
 			t.Fatalf("webp derivative %s reappeared after delete", key)
 		}
+	}
+}
+
+// Concurrent regression: a worker that has already passed the tombstone check
+// and is blocked in its final R2 Put must lose against a delete. The delete
+// waits on webpPutMu, marks the tombstone, then removes base/hero/width, so
+// releasing the Put afterwards may only complete the in-flight write that the
+// delete then removes. Removing webpPutMu from putEncodedWebP's put path makes
+// this test fail (the released Put resurrects the base WebP).
+func TestWebPDeleteDuringBlockedPutDoesNotResurrect(t *testing.T) {
+	inner := newFakeStore()
+	thumbKey := "media/11/m_thumb.jpg"
+	store := newWebPBlockingStore(inner, media.WebPBaseKey(thumbKey))
+	app := webpTestApp(t, store, true)
+	base := webpTestJPEG(t, 512, 384)
+	job := webpJob{thumbKey: thumbKey, baseJPEG: base, variants: map[int][]byte{768: base}}
+
+	jobDone := make(chan struct{})
+	go func() {
+		defer close(jobDone)
+		app.runWebPJob(job)
+	}()
+	select {
+	case <-store.putEntered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("worker never reached the base webp put")
+	}
+
+	deleteDone := make(chan struct{})
+	go func() {
+		defer close(deleteDone)
+		app.removeMediaVariantsCtx(context.Background(), "m11", thumbKey)
+	}()
+
+	released := false
+	releasePut := func() {
+		if !released {
+			released = true
+			close(store.putRelease)
+		}
+	}
+	defer releasePut()
+
+	// 正常路径：删除卡在 webpPutMu，只能等 Put 放行，超时后照常放行即可。
+	// 若最终 Put 不再持锁（mutation），删除会先越过锁并开始 Remove；等它
+	// 完成后再放行，被阻塞的 Put 就会把 base WebP 写回来（断言红）。
+	select {
+	case <-store.removeCalled:
+		<-deleteDone
+	case <-time.After(250 * time.Millisecond):
+	}
+	releasePut()
+
+	select {
+	case <-jobDone:
+	case <-time.After(10 * time.Second):
+		t.Fatal("webp job did not finish")
+	}
+	select {
+	case <-deleteDone:
+	case <-time.After(10 * time.Second):
+		t.Fatal("delete did not finish")
+	}
+
+	for _, key := range []string{
+		media.WebPBaseKey(thumbKey),
+		media.WebPHeroKey(thumbKey),
+		media.WebPVariantKey(thumbKey, 768),
+	} {
+		if data, _, ok := webpTestHas(inner, key); ok {
+			t.Fatalf("webp derivative %s reappeared after delete (len=%d)", key, len(data))
+		}
+	}
+}
+
+func TestWebPDeletedIndexTTLAndBound(t *testing.T) {
+	var index webpDeletedIndex
+	now := time.Now()
+	index.mark("thumb-ttl", now)
+	if !index.marked("thumb-ttl", now.Add(webpDeletedTTL-time.Second)) {
+		t.Fatal("tombstone expired before its TTL")
+	}
+	if index.marked("thumb-ttl", now.Add(webpDeletedTTL)) {
+		t.Fatal("tombstone survived its TTL")
+	}
+	if _, ok := index.entries["thumb-ttl"]; ok {
+		t.Fatal("expired tombstone was not removed")
+	}
+
+	// 时间递增保证最旧条目（thumb-0）可确定地被淘汰。
+	for i := 0; i < webpDeletedLimit; i++ {
+		index.mark(fmt.Sprintf("thumb-%d", i), now.Add(time.Duration(i)*time.Millisecond))
+	}
+	index.mark("thumb-new", now.Add(webpDeletedLimit*time.Millisecond))
+	if got := len(index.entries); got > webpDeletedLimit {
+		t.Fatalf("tombstone set size=%d, want <= %d", got, webpDeletedLimit)
+	}
+	if _, ok := index.entries["thumb-0"]; ok {
+		t.Fatal("oldest tombstone was not evicted at the cap")
+	}
+	if !index.marked("thumb-new", now.Add(webpDeletedLimit*time.Millisecond)) {
+		t.Fatal("fresh tombstone missing after eviction")
 	}
 }

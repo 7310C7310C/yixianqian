@@ -36,8 +36,10 @@ type App struct {
 	// webpPutMu 串行化「worker 最后一次 R2 Put」与「删除路径」：删除先拿锁、
 	// 标记 webpDeleted，再删对象；worker 拿锁后若已删除则放弃写入。这样不会
 	// 出现删除后后台 worker 又把 WebP 写回来的隐私残留。
-	webpPutMu   sync.Mutex
-	webpDeleted sync.Map // thumbKey -> struct{}
+	webpPutMu sync.Mutex
+	// webpDeleted 记录近期删除的 thumbKey（TTL + 容量上限），只在 webpPutMu
+	// 内经 markWebPDeleted / webpDeleteMarked 存取。
+	webpDeleted webpDeletedIndex
 	// WebP 衍生图后台池：队列有界，Close 等 worker 退出，避免子进程泄漏。
 	webpJobs     chan webpJob
 	webpStop     chan struct{}
@@ -112,6 +114,84 @@ type App struct {
 	// photoGrants 记住「哪些 /cards/photo 媒体曾下发给哪个 viewer」，让牌堆里
 	// 尚未建立点赞/活动关系的候选照片可被本人短时读取；默认拒绝，见 photo_grants.go。
 	photoGrants *photoGrantStore
+}
+
+const (
+	// 必须覆盖最坏排队：队列 32 / 2 worker = 最多 16 个 job 在前，
+	// 每个 job 60s 超时，再加当前 job 本身，共 17×60s=1020s。若 TTL 短于
+	// 排队上界，删除前已入队但尚未启动的 job 可能在墓碑过期后把 WebP 写回。
+	webpDeletedTTL = (webpQueueSize/webpWorkers + 1) * webpJobTimeout
+	// 有界：只保留近期删除的 thumbKey，避免墓碑集合长期增长。
+	webpDeletedLimit = 4096
+)
+
+// webpDeletedIndex 是带 TTL 与容量上限的删除墓碑集合，零值可用（&App{} 的
+// 单测无需初始化）。它不是并发安全的：调用方必须持有 App.webpPutMu，使墓碑
+// 标记、worker 的 tombstone 检查与最终 R2 Put、删除对象处于同一临界区。
+type webpDeletedIndex struct {
+	entries map[string]time.Time
+}
+
+// markWebPDeleted 记录 thumbKey 的删除时间；调用方必须持有 webpPutMu。
+func (a *App) markWebPDeleted(thumbKey string) {
+	if thumbKey == "" {
+		return
+	}
+	a.webpDeleted.mark(thumbKey, time.Now())
+}
+
+// webpDeleteMarked 报告 thumbKey 是否仍在删除 TTL 内；调用方必须持有
+// webpPutMu（与 markWebPDeleted 同一把锁）。
+func (a *App) webpDeleteMarked(thumbKey string) bool {
+	return a.webpDeleted.marked(thumbKey, time.Now())
+}
+
+// mark 先清理过期条目；容量满时淘汰最旧的一条，保证集合有界。
+func (x *webpDeletedIndex) mark(key string, now time.Time) {
+	if x.entries == nil {
+		x.entries = make(map[string]time.Time, 64)
+	}
+	x.prune(now)
+	if _, ok := x.entries[key]; !ok {
+		for len(x.entries) >= webpDeletedLimit {
+			x.evictOldest()
+		}
+	}
+	x.entries[key] = now
+}
+
+// marked 惰性清理被命中且已过期的条目；过期视为未删除。
+func (x *webpDeletedIndex) marked(key string, now time.Time) bool {
+	at, ok := x.entries[key]
+	if !ok {
+		return false
+	}
+	if now.Sub(at) >= webpDeletedTTL {
+		delete(x.entries, key)
+		return false
+	}
+	return true
+}
+
+func (x *webpDeletedIndex) prune(now time.Time) {
+	for key, at := range x.entries {
+		if now.Sub(at) >= webpDeletedTTL {
+			delete(x.entries, key)
+		}
+	}
+}
+
+func (x *webpDeletedIndex) evictOldest() {
+	oldestKey := ""
+	var oldest time.Time
+	for key, at := range x.entries {
+		if oldestKey == "" || at.Before(oldest) {
+			oldestKey, oldest = key, at
+		}
+	}
+	if oldestKey != "" {
+		delete(x.entries, oldestKey)
+	}
 }
 
 // New loads templates and constructs the application.

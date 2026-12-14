@@ -458,42 +458,6 @@ func (a *App) handleLegacyPraiseMe(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (a *App) handleLegacyNotifications(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.legacyActor(w, r); !ok {
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"notifications": []any{}, "unread": 0})
-}
-
-// handleLegacyEmptyMessages keeps the v1 likes tab free of 404s until the
-// message compatibility layer lands. Counts stay at zero rather than failing.
-func (a *App) handleLegacyEmptyMessages(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.legacyActor(w, r); !ok {
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"messages": []any{}})
-}
-
-func (a *App) handleLegacyGroupFlag(w http.ResponseWriter, r *http.Request) {
-	user, ok := a.legacyActor(w, r)
-	if !ok {
-		return
-	}
-	mine, err := a.db.ListMyActivities(r.Context(), user.ID)
-	if err != nil {
-		legacyServerError(a, w, r, err, "legacy group flag failed")
-		return
-	}
-	has := false
-	for _, item := range mine {
-		if item.GroupEnabled {
-			has = true
-			break
-		}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"has_group_activity": has})
-}
-
 func (a *App) handleLegacyActivityDetail(w http.ResponseWriter, r *http.Request) {
 	user, ok := a.legacyActor(w, r)
 	if !ok {
