@@ -99,6 +99,36 @@ class NginxGuardTests(unittest.TestCase):
         )
         self.assertTrue(any("静态边缘缓存" in label for label, _ in failed), failed)
 
+    def test_removing_br_encoding_is_red(self) -> None:
+        failed = self.mutate(
+            "relay-next.conf",
+            '    "10" br;\n    "01" gzip;\n    "11" br;',
+            '    "10" identity;\n    "01" gzip;\n    "11" identity;',
+        )
+        self.assertTrue(any("变体 map" in label for label, _ in failed), failed)
+
+    def test_removing_br_q_rules_is_red(self) -> None:
+        rules = {
+            "accept": r'"~*(?:^|,)\s*br\s*;\s*q\s*=\s*[0-9.]*[1-9][0-9.]*\s*(?:,|$)"     1;',
+            "reject": r'"~*(?:^|,)\s*br\s*;\s*q\s*=\s*(?:0(?:\.0*)?\s*(?:,|$)|[^0-9.,])"  0;',
+        }
+        for rule, old in rules.items():
+            with self.subTest(rule=rule):
+                failed = self.mutate("relay-next.conf", old, "")
+                self.assertTrue(any("变体 map" in failed_label for failed_label, _ in failed), failed)
+
+    def test_upstream_br_is_red(self) -> None:
+        failed = self.mutate("relay-next.conf", '    br      "br";', '    br      "";')
+        self.assertTrue(any("变体 map" in label for label, _ in failed), failed)
+
+    def test_missing_br_source_map_is_red(self) -> None:
+        failed = self.mutate(
+            "relay-next.conf",
+            "map $http_accept_encoding $yxq_static_br {",
+            "map $http_accept_encoding $yxq_static_brx {",
+        )
+        self.assertTrue(any("变体 map" in label for label, _ in failed), failed)
+
     def test_removing_tls_ticket_is_red(self) -> None:
         failed = self.mutate("relay-next.conf", "ssl_session_tickets on;", "")
         self.assertTrue(any("TLS" in label for label, _ in failed), failed)

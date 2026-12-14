@@ -3,7 +3,7 @@
 
 每个断言对应 AGENTS.md「性能护栏」的“禁止移除清单”：
   * 跨洋 upstream keepalive / HTTP 1.1 / `Connection $yxq_conn` / TLS session reuse；
-  * `/static/` 边缘 proxy_cache，key 含 gzip/identity 变体 `$yxq_static_enc`；
+  * `/static/` 边缘 proxy_cache，key 含 br/gzip/identity 变体 `$yxq_static_enc`；
   * gzip_types 必须含 text/javascript；TLS ticket / HSTS；
   * SSE 唯一允许 `proxy_buffering off` + `proxy_cache off`；
   * server1 upstream keepalive + `proxy_max_temp_file_size 0`；
@@ -183,6 +183,13 @@ def find_upstream(nodes: list[Directive], name: str) -> Directive:
     raise GuardError(f"缺少 upstream {name}")
 
 
+def find_map(nodes: list[Directive], source: str, result: str) -> Directive:
+    for node in walk(nodes):
+        if node.name == "map" and len(node.args) >= 2 and node.args[0] == source and node.args[-1] == result:
+            return node
+    raise GuardError(f"缺少 map {source} → {result}")
+
+
 def find_server(nodes: list[Directive], name: str) -> Directive:
     for node in walk(nodes):
         if node.name != "server":
@@ -346,15 +353,55 @@ def validate(root: Path) -> list[tuple[str, callable]]:
     add("Connection map", conn_map)
 
     def static_encoding_map() -> None:
-        block = find_block(relay, "map", "$yxq_static_enc")
-        values = [d.args[0] for d in block.children if d.args]
-        if values.count("gzip") < 2 or "identity" not in values:
-            raise GuardError("$yxq_static_enc 必须同时产出 gzip 与 identity")
-        upstream_map = find_block(relay, "map", "$yxq_upstream_ae")
-        pairs = {d.name: (d.args[0] if d.args else "") for d in upstream_map.children}
-        if pairs.get("gzip") != "gzip":
+        br_map = find_map(relay, "$http_accept_encoding", "$yxq_static_br")
+        br_pairs = {d.name: (d.args[0] if d.args else "") for d in br_map.children}
+        if "0" not in br_pairs.values() or "1" not in br_pairs.values():
+            raise GuardError("$yxq_static_br 必须产出 0 与 1")
+        if br_pairs.get("default") != "0":
+            raise GuardError("$yxq_static_br 的 default 必须为 0（未知 AE 不得落 br 键）")
+        expected_br_reject = r"~*(?:^|,)\s*br\s*;\s*q\s*=\s*(?:0(?:\.0*)?\s*(?:,|$)|[^0-9.,])"
+        br_children = [d for d in br_map.children if d.args]
+        reject_at = next(
+            (i for i, d in enumerate(br_children) if d.name == expected_br_reject and d.args[0] == "0"),
+            None,
+        )
+        if reject_at is None:
+            raise GuardError("$yxq_static_br 必须匹配 q=0/非法 q 的拒绝规则并输出 0")
+        first_accept = next((i for i, d in enumerate(br_children) if d.args[0] == "1"), len(br_children))
+        if reject_at > first_accept:
+            raise GuardError("$yxq_static_br 的拒绝规则必须排在接受规则之前")
+        if list(br_pairs.values()).count("1") < 2:
+            raise GuardError("$yxq_static_br 必须保留裸 br 与 q>0 两条接受规则")
+
+        gzip_map = find_map(relay, "$http_accept_encoding", "$yxq_static_gzip")
+        gzip_pairs = {d.name: (d.args[0] if d.args else "") for d in gzip_map.children}
+        if "0" not in gzip_pairs.values() or list(gzip_pairs.values()).count("1") < 2:
+            raise GuardError("$yxq_static_gzip 必须产出 0 与两条 gzip 接受规则")
+        if gzip_pairs.get("default") != "0":
+            raise GuardError("$yxq_static_gzip 的 default 必须为 0（未知 AE 不得落 gzip 键）")
+
+        enc_map = find_map(relay, "$yxq_static_br$yxq_static_gzip", "$yxq_static_enc")
+        pairs = {d.name: (d.args[0] if d.args else "") for d in enc_map.children}
+        if pairs.get("default") != "identity":
+            raise GuardError("$yxq_static_enc 的 default 必须为 identity")
+        if pairs.get("10") != "br" or pairs.get("11") != "br":
+            raise GuardError("$yxq_static_enc 必须让 br 优先（10/11 → br）")
+        if pairs.get("01") != "gzip":
+            raise GuardError("$yxq_static_enc 必须把仅 gzip 映射为 gzip（01 → gzip）")
+        values = set(pairs.values())
+        for needed in ("br", "gzip", "identity"):
+            if needed not in values:
+                raise GuardError(f"$yxq_static_enc 必须产出 br/gzip/identity（缺 {needed}）")
+
+        upstream_map = find_map(relay, "$yxq_static_enc", "$yxq_upstream_ae")
+        upstream_pairs = {d.name: (d.args[0] if d.args else "") for d in upstream_map.children}
+        if upstream_pairs.get("default") != "":
+            raise GuardError("$yxq_upstream_ae 的 default 必须为空（identity 不回源压缩）")
+        if upstream_pairs.get("gzip") != "gzip":
             raise GuardError("$yxq_upstream_ae 必须把 gzip 映射为 gzip")
-    add("gzip/identity 变体 map", static_encoding_map)
+        if upstream_pairs.get("br") != "br":
+            raise GuardError("$yxq_upstream_ae 必须把 br 映射为 br")
+    add("br/gzip/identity 变体 map", static_encoding_map)
 
     add("静态缓存 zone", lambda: find_block(relay, "proxy_cache_path", "yxqstatic"))
 
@@ -461,6 +508,14 @@ def self_test(root: Path) -> int:
         ("删除 SSE 关闭缓冲", SNIPPET_FILE, "proxy_buffering off;", "", "SSE"),
         ("删除临时文件上限", ORIGIN_FILE, "proxy_max_temp_file_size 0;", "", "源站"),
         ("删除 gzip js 类型", EDGE_FILE, " text/javascript", "", "gzip_types"),
+        ("删除 br 缓存键输出", EDGE_FILE, '    "10" br;\n    "01" gzip;\n    "11" br;', '    "10" identity;\n    "01" gzip;\n    "11" identity;', "变体 map"),
+        ("删除 br q 接受规则", EDGE_FILE, r'"~*(?:^|,)\s*br\s*;\s*q\s*=\s*[0-9.]*[1-9][0-9.]*\s*(?:,|$)"     1;', "", "变体 map"),
+        ("删除 br q 拒绝规则", EDGE_FILE, r'"~*(?:^|,)\s*br\s*;\s*q\s*=\s*(?:0(?:\.0*)?\s*(?:,|$)|[^0-9.,])"  0;', "", "变体 map"),
+        ("br 默认改 1", EDGE_FILE, "map $http_accept_encoding $yxq_static_br {\n    default  0;", "map $http_accept_encoding $yxq_static_br {\n    default  1;", "变体 map"),
+        ("gzip 默认改 1", EDGE_FILE, "map $http_accept_encoding $yxq_static_gzip {\n    default  0;", "map $http_accept_encoding $yxq_static_gzip {\n    default  1;", "变体 map"),
+        ("upstream 默认改 br", EDGE_FILE, 'map $yxq_static_enc $yxq_upstream_ae {\n    default "";', 'map $yxq_static_enc $yxq_upstream_ae {\n    default "br";', "变体 map"),
+        ("upstream br 改空", EDGE_FILE, '    br      "br";', '    br      "";', "变体 map"),
+        ("重命名 br 源 map", EDGE_FILE, "map $http_accept_encoding $yxq_static_br {", "map $http_accept_encoding $yxq_static_brx {", "变体 map"),
         ("删除 HSTS", EDGE_FILE, 'add_header Strict-Transport-Security "max-age=31536000" always;', "", "HSTS"),
         ("删除 Connection 复用", SNIPPET_FILE, "proxy_set_header Connection $yxq_conn;", 'proxy_set_header Connection "";', "keepalive"),
         ("http 根级 proxy_cache", EDGE_FILE, "upstream yxq_origin {", "proxy_cache yxqstatic;\nupstream yxq_origin {", "API 边缘缓存"),

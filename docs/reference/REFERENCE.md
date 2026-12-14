@@ -337,7 +337,7 @@ sources: []
 |---|---|
 | `all` | `ci` |
 | `asset-version-check` | — |
-| `build` | — |
+| `build` | `generate` |
 | `ci` | `fmt-check static-gzip-check spa-check docs-check asset-version-check perf-budget vet test test-migration build` |
 | `deploy-wait` | — |
 | `docs-check` | — |
@@ -361,6 +361,8 @@ sources: []
 | `smoke-viewer-arrows` | — |
 | `spa-check` | — |
 | `spa-check-node` | — |
+| `static-brotli` | — |
+| `static-brotli-check` | — |
 | `static-gzip` | — |
 | `static-gzip-check` | — |
 | `status` | — |

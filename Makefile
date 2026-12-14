@@ -21,7 +21,7 @@ LDFLAGS := -X github.com/7310C7310C/yixianqian/internal/platform.Version=$(VERSI
 
 .PHONY: all tidy generate fmt fmt-check vet test test-race test-race-full test-integration test-migration \
         test-broadcast-ui build ops-build run status seed token docs-gen docs-check docs-check-stale prepush ci \
-        static-gzip static-gzip-check spa-check spa-check-node \
+        static-gzip static-gzip-check static-brotli static-brotli-check spa-check spa-check-node \
         perf-budget perf-guard-test perf-bench perf-lcp \
         fast smoke-fast smoke-full smoke-viewer-arrows deploy-wait review-packet
 
@@ -88,6 +88,13 @@ static-gzip:
 static-gzip-check:
 	$(GO) run ./tools/static_gzip -check
 
+# web/static 下文本资源的 .br 预压缩变体（构建产物，不提交；go:generate 生成）。
+static-brotli:
+	$(GO) run ./tools/static_brotli
+
+static-brotli-check:
+	$(GO) run ./tools/static_brotli -check
+
 # 开发期生成物（Vant 子集 / page chunk）门禁：纯 Go 校验 manifest sha/bytes，
 # 部署不依赖 Node；Node 重建后用 spa-check-node 复核。
 spa-check:
@@ -100,7 +107,8 @@ spa-check-node:
 	cd tools/spa_vendor && npm run check
 	cd tools/spa_minify && npm run check
 
-build:
+# .br 由 go:generate 生成，必须早于 embed 编译；autodeploy 在构建前也会跑 generate。
+build: generate
 	mkdir -p bin
 	$(GO) build -buildvcs=false -trimpath -ldflags "$(LDFLAGS)" -o bin/server ./cmd/server
 	$(GO) build -buildvcs=false -trimpath -ldflags "$(LDFLAGS)" -o bin/migrate ./cmd/migrate

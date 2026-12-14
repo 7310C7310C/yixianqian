@@ -400,31 +400,49 @@ func sanitizeRequestID(raw string) string {
 
 type staticAsset struct {
 	gz []byte
+	br []byte
 }
 
-// staticHandler serves the precompressed .gz siblings plus an encoding-specific
-// ETag. 性能护栏（AGENTS.md「性能护栏」）：边缘 /static/ 缓存按
-// $yxq_static_enc 分 gzip/identity 键，删除预压缩或 ETag 会让跨洋首载退化；
-// 改动前必须跑 make perf-budget + make perf-bench 前后对比。
+// staticHandler serves the embedded static tree with precompressed .gz/.br
+// siblings plus an encoding-specific ETag. 性能护栏（AGENTS.md「性能护栏」）：
+// 边缘 /static/ 缓存按 $yxq_static_enc 分键，删除预压缩或 ETag 会让跨洋首载
+// 退化；改动前必须跑 make perf-budget + make perf-bench 前后对比。
 func staticHandler() http.Handler {
 	sub, err := fs.Sub(webassets.FS, "static")
 	if err != nil {
 		panic(err)
 	}
-	files := http.StripPrefix("/static/", http.FileServer(http.FS(sub)))
+	return staticHandlerFS(sub)
+}
+
+// staticHandlerFS serves a static tree rooted at fsys. Production passes the
+// embedded web/static subtree; tests pass fstest.MapFS with synthetic variants.
+// Negotiation is br > gzip > identity; direct requests for a variant file are
+// 404 so a compressed payload can never be served as identity.
+func staticHandlerFS(fsys fs.FS) http.Handler {
+	files := http.StripPrefix("/static/", http.FileServer(http.FS(fsys)))
 	assets := make(map[string]staticAsset)
-	_ = fs.WalkDir(sub, ".", func(path string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil || d.IsDir() || strings.HasSuffix(path, ".gz") {
+	_ = fs.WalkDir(fsys, ".", func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil || d.IsDir() {
 			return nil
 		}
-		data, readErr := fs.ReadFile(sub, path+".gz")
-		if readErr == nil {
-			assets[path] = staticAsset{gz: data}
+		if strings.HasSuffix(path, ".gz") || strings.HasSuffix(path, ".br") {
+			return nil
+		}
+		var asset staticAsset
+		if data, readErr := fs.ReadFile(fsys, path+".gz"); readErr == nil {
+			asset.gz = data
+		}
+		if data, readErr := fs.ReadFile(fsys, path+".br"); readErr == nil {
+			asset.br = data
+		}
+		if asset.gz != nil || asset.br != nil {
+			assets[path] = asset
 		}
 		return nil
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, ".gz") {
+		if strings.HasSuffix(r.URL.Path, ".gz") || strings.HasSuffix(r.URL.Path, ".br") {
 			http.NotFound(w, r)
 			return
 		}
@@ -435,13 +453,17 @@ func staticHandler() http.Handler {
 		} else {
 			w.Header().Set("Cache-Control", "public, max-age=3600")
 		}
-		asset, hasGzip := assets[path]
-		useGzip := hasGzip && acceptsGzip(r.Header.Get("Accept-Encoding"))
+		asset, hasVariant := assets[path]
+		acceptEncoding := r.Header.Get("Accept-Encoding")
 		encoding := "identity"
-		if useGzip {
-			encoding = "gzip"
-			w.Header().Set("Vary", "Accept-Encoding")
-		} else if hasGzip {
+		var body []byte
+		switch {
+		case asset.br != nil && acceptsBrotli(acceptEncoding):
+			encoding, body = "br", asset.br
+		case asset.gz != nil && acceptsGzip(acceptEncoding):
+			encoding, body = "gzip", asset.gz
+		}
+		if hasVariant {
 			w.Header().Set("Vary", "Accept-Encoding")
 		}
 		etag := staticETag(path, encoding)
@@ -450,14 +472,14 @@ func staticHandler() http.Handler {
 			w.WriteHeader(http.StatusNotModified)
 			return
 		}
-		if useGzip {
+		if body != nil {
 			if ct := mime.TypeByExtension(filepath.Ext(path)); ct != "" {
 				w.Header().Set("Content-Type", ct)
 			}
-			w.Header().Set("Content-Encoding", "gzip")
-			w.Header().Set("Content-Length", strconv.Itoa(len(asset.gz)))
+			w.Header().Set("Content-Encoding", encoding)
+			w.Header().Set("Content-Length", strconv.Itoa(len(body)))
 			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write(asset.gz)
+			_, _ = w.Write(body)
 			return
 		}
 		files.ServeHTTP(w, r)
@@ -465,7 +487,7 @@ func staticHandler() http.Handler {
 }
 
 // staticETag is stable for one build: assetVersion changes with embedded files,
-// the path hash separates files, and the encoding separates gzip/identity.
+// the path hash separates files, and the encoding separates br/gzip/identity.
 func staticETag(path, encoding string) string {
 	h := fnv.New32a()
 	_, _ = h.Write([]byte(path))
@@ -481,10 +503,20 @@ func staticETag(path, encoding string) string {
 // normalises the header it forwards ($yxq_upstream_ae), which keeps both
 // layers deciding identically.
 func acceptsGzip(header string) bool {
+	return acceptsEncoding(header, "gzip")
+}
+
+// acceptsBrotli applies the same exact-token, refusal-wins rule as gzip so
+// edge and origin cannot disagree about a single encoding.
+func acceptsBrotli(header string) bool {
+	return acceptsEncoding(header, "br")
+}
+
+func acceptsEncoding(header, encoding string) bool {
 	accepted := false
 	for _, part := range strings.Split(header, ",") {
 		fields := strings.Split(strings.TrimSpace(part), ";")
-		if !strings.EqualFold(strings.TrimSpace(fields[0]), "gzip") {
+		if !strings.EqualFold(strings.TrimSpace(fields[0]), encoding) {
 			continue
 		}
 		quality := 1.0

@@ -517,13 +517,14 @@ print_plan() {
   local count=$1
   log "DRY-RUN 计划（不执行任何改动）："
   log "  1) cd $SRC && git reset --hard $REMOTE"
-  log "  2) $GOFMT_BIN -l .（必须为空）+ $GO_BIN vet ./..."
-  log "  3) build server/migrate/piirotate → bin/*.next（version=staging-$SHORT；运维 binary 不构建，按需 make ops-build）"
-  log "  4) cp bin/server bin/server.prev；mv bin/server.next bin/server；chown $SVC_USER:$SVC_USER；chmod 755"
-  log "  5) 先跑 bin/migrate（+ PII_SECRET 时 bin/piirotate），失败不 restart"
-  log "  6) systemctl restart $SERVICE"
-  log "  7) 轮询 $HEALTH_URL 等待 version=staging-$SHORT（最多 ${HEALTH_TIMEOUT}s）"
-  log "  8) 成功写 deployed.sha；失败 cp server.prev → server 并重启回滚，不写 deployed.sha"
+  log "  2) $GO_BIN generate ./...（生成 web/static/**/*.br）"
+  log "  3) $GOFMT_BIN -l .（必须为空）+ $GO_BIN vet ./..."
+  log "  4) build server/migrate/piirotate → bin/*.next（version=staging-$SHORT；运维 binary 不构建，按需 make ops-build）"
+  log "  5) cp bin/server bin/server.prev；mv bin/server.next bin/server；chown $SVC_USER:$SVC_USER；chmod 755"
+  log "  6) 先跑 bin/migrate（+ PII_SECRET 时 bin/piirotate），失败不 restart"
+  log "  7) systemctl restart $SERVICE"
+  log "  8) 轮询 $HEALTH_URL 等待 version=staging-$SHORT（最多 ${HEALTH_TIMEOUT}s）"
+  log "  9) 成功写 deployed.sha；失败 cp server.prev → server 并重启回滚，不写 deployed.sha"
   log "DRY-RUN 结束：共 $count 个变更文件，无任何实际动作"
 }
 
@@ -681,6 +682,14 @@ main() {
     exit 1
   fi
   log "源码已同步到 $REMOTE"
+
+  # web/embed.go 的 go:generate 生成 web/static/**/*.br（构建产物，不提交）；
+  # 必须早于 vet/build，否则 embed 里没有 brotli 变体。
+  if ! (cd "$SRC" && "$GO_BIN" generate ./...); then
+    log "go generate 失败，不部署"
+    record_failure "go generate"
+    exit 1
+  fi
 
   local fmt
   fmt=$(cd "$SRC" && "$GOFMT_BIN" -l . 2>/dev/null || true)

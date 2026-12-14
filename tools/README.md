@@ -3,7 +3,7 @@
 <!-- doc-meta
 owner: maintainer
 status: current
-last_verified: 2026-11-08
+last_verified: 2026-12-14
 sources:
   - tools/spa_minify/**
   - tools/spa_precompile/**
@@ -24,7 +24,7 @@ sources:
 | `index.html` + `pages/*.html` | `app.render.js` + `pages/*.render.js` + manifest | `tools/spa_precompile` |
 | Vant 4.8.7 | `lib/vant.subset.min.{js,css}` | `tools/spa_vendor` |
 | `app.css` | `app.critical.css` | `tools/css_split` |
-| `web/static/**` 文本资源 | `.gz` 预压缩变体 | `make static-gzip` |
+| `web/static/**` 文本资源 | `.gz`（提交）+ `.br`（构建生成、不提交）预压缩变体 | `make static-gzip` + `make static-brotli` |
 
 改完静态源的固定顺序：
 
@@ -37,16 +37,18 @@ cd tools/spa_precompile && npm ci && npm run build && cd ../..
 cd tools/spa_vendor && npm ci && npm run build && cd ../..
 # 4) 改 CSS（如需 critical）
 cd tools/css_split && python3 build.py && cd ../..
-# 5) 重生 .gz 与门禁
+# 5) 重生 .gz/.br 与门禁
 make static-gzip
+make static-brotli
 make spa-check
 make static-gzip-check
+make static-brotli-check
 make ci
 ```
 
 - 任何 `web/static/**` 变更都要 bump `internal/httpserver/templates.go` 的 `assetVersion`，并同步 admin CSS `@import`；`make ci`/CI 会跑 `tools/check_asset_version.py`。
 - `make spa-check` 用 Go/Python 校验 manifest/sha/bytes，不依赖 Node；`make spa-check-node` 只在开发机重建后复核。
-- 生成物必须提交；不要手改 `app.min.js`、`app.render.js`、`pages/*.render.js`、manifest 或 `.gz`。
+- 生成物必须提交；不要手改 `app.min.js`、`app.render.js`、`pages/*.render.js`、manifest、`.gz` 或 `.br`（`.br` 构建生成）。
 
 ## 2. 常见陷阱
 
@@ -60,7 +62,7 @@ make ci
 
 ```sh
 make perf-budget          # 静态预算 + 19 项 nginx 断言（CI/prepush）
-make perf-guard-test      # 24 个自测：合成超限/删除 nginx 指令必红
+make perf-guard-test      # 28 个自测：合成超限/删除 nginx 指令必红
 make perf-bench PERF_SOURCE=edge PERF_N=10 PERF_WARMUP=3
 make perf-lcp PERF_LCP_RUNS=3   # 需 BASE_URL + SESSION_COOKIE + Playwright
 ```
@@ -70,7 +72,7 @@ make perf-lcp PERF_LCP_RUNS=3   # 需 BASE_URL + SESSION_COOKIE + Playwright
 - HTTP：N≥10、warmup≥3；p95 = 排序后第 `ceil(0.95n)` 个；记录 p50/p95、N、主机、时间。
 - LCP：N≥3（正式对比建议 5），取中位并记录 min–max；冷/热分开。
 - 参考目标：边缘静态 HIT p95 ≤50ms、边缘 API p95 ≤220ms、冷 LCP 中位 ≤2.5s、热 LCP 中位 ≤1.8s；同机回归 p95 不得比基线差 >10%。
-- 不得给 `/legacy/api` 加边缘 `proxy_cache`；`proxy_cache_key` 不得含 `$cookie_`。
+- 不得给 `/legacy/api` 加边缘 `proxy_cache`；`proxy_cache_key` 不得含 `$cookie_`；`/static/` 缓存键必须含 `$yxq_static_enc`（br/gzip/identity），回源 AE 用 `$yxq_upstream_ae`，边缘不做动态 brotli。
 - 热路径改动给 `make perf-bench`/`make perf-lcp` 前后 p50/p95 与 N、主机、时间；p95 不得比基线差 >10%。
 - cookie 只从 `--cookie-env`/`--cookie-file`/`SESSION_COOKIE` 读取；不打印、不进 JSON/commit；临时文件 `0600`。
 - 更详细的采集点、判定与产物约定见本文件 §3 与 `tools/perf/` 下的脚本。

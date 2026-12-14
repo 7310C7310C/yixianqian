@@ -3,6 +3,7 @@ module github.com/7310C7310C/yixianqian
 go 1.25.0
 
 require (
+	github.com/andybalholm/brotli v1.3.0
 	github.com/jackc/pgx/v5 v5.9.2
 	github.com/minio/minio-go/v7 v7.0.95
 	golang.org/x/crypto v0.39.0

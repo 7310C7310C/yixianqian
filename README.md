@@ -3,7 +3,7 @@
 <!-- doc-meta
 owner: maintainer
 status: current
-last_verified: 2026-11-02
+last_verified: 2026-12-14
 sources:
   - go.mod
 -->
@@ -24,7 +24,7 @@ server1（洛杉矶）—— nginx + Go app（127.0.0.1:8093）
   └── Cloudflare R2（私有桶，仅 app 代理读取）
 ```
 
-- 后端是 Go 1.25 模块化单体；PostgreSQL 是唯一权威数据源。
+- 后端是 Go 1.25 模块化单体；PostgreSQL 是唯一权威数据源；静态资源构建时生成 Brotli 预压缩（工具依赖 andybalholm/brotli）。
 - R2 只存媒体，桶不公开；浏览器只拿应用路径 `/media/{id}`。
 - 用户端复用 v1 SPA；Go 提供旧形状兼容 API、session 与媒体代理。
 - 管理台是 Go `html/template` SSR；浏览器顶层 `/admin` 一律 303 到 `/?admin=1`，由 SPA 自动打开同源 iframe overlay。受权媒体串流是显式例外。
