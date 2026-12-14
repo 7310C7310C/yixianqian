@@ -154,10 +154,6 @@ func (a *App) renderAdminActivityEditStatus(w http.ResponseWriter, r *http.Reque
 			data.StatusUnknown = activity.Status
 		}
 	}
-	subnav := ""
-	if data.IsNew {
-		subnav = "new"
-	}
 	mediaMaxMB := int(a.cfg.MediaMaxBytes / (1 << 20))
 	if mediaMaxMB < 1 {
 		mediaMaxMB = 1
@@ -168,7 +164,7 @@ func (a *App) renderAdminActivityEditStatus(w http.ResponseWriter, r *http.Reque
 	}
 	a.render(w, r, status, "admin_activity_edit", PageData{
 		Title: title, User: &access.User, Data: data,
-		PageCSS: "admin.css", ActiveNav: "activities", ActiveSubnav: subnav,
+		PageCSS: "admin.css", ActiveNav: "activities",
 		MediaMaxMB: mediaMaxMB,
 	})
 }

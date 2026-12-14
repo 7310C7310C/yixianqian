@@ -4,29 +4,25 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 
+	"github.com/7310C7310C/yixianqian/internal/points"
 	"github.com/jackc/pgx/v5"
 )
 
-// Invite lifecycle. These strings are persisted; only add, never rename.
+// Invite lifecycle. These strings are persisted; only add, never rename. The
+// values live in internal/points and are re-exported here so existing db and
+// httpserver call sites keep compiling.
 const (
-	InviteStatusPending    = "pending"     // phone registered, invitee not active yet
-	InviteStatusConfirmed  = "confirmed"   // active account, 7-day confirmation running
-	InviteStatusFinalized  = "finalized"   // due date passed, reward credited
-	InviteStatusClawedBack = "clawed_back" // banned during confirmation window
-	InviteStatusRejected   = "rejected"    // self-invite / invalid at registration
+	InviteStatusPending    = points.InviteStatusPending
+	InviteStatusConfirmed  = points.InviteStatusConfirmed
+	InviteStatusFinalized  = points.InviteStatusFinalized
+	InviteStatusClawedBack = points.InviteStatusClawedBack
+	InviteStatusRejected   = points.InviteStatusRejected
 )
 
-var inviteStatusLabels = map[string]string{
-	InviteStatusPending:    "待确认",
-	InviteStatusConfirmed:  "待确认",
-	InviteStatusFinalized:  "已到账",
-	InviteStatusClawedBack: "已收回",
-	InviteStatusRejected:   "无效邀请",
-}
+var inviteStatusLabels = points.InviteStatusLabels
 
 // Invite is one row of the invites table.
 type Invite struct {
@@ -79,38 +75,10 @@ type HistoricalParticipantInput struct {
 	Name  string
 }
 
-var pointsPhoneNonDigit = regexp.MustCompile(`\D`)
-
-// NormalizePointsPhone ports points_invite.normalize_phone exactly: strip
-// non-digits, strip +86/0086, require an 11-digit mainland mobile number.
+// NormalizePointsPhone re-exports points.NormalizePhone under the name db
+// callers and tests already use.
 func NormalizePointsPhone(raw string) string {
-	s := pointsPhoneNonDigit.ReplaceAllString(raw, "")
-	if s == "" {
-		return ""
-	}
-	if strings.HasPrefix(s, "0086") {
-		s = s[4:]
-	} else if strings.HasPrefix(s, "86") && len(s) > 11 {
-		s = s[2:]
-	}
-	if len(s) != 11 || !strings.HasPrefix(s, "1") {
-		return ""
-	}
-	return s
-}
-
-func pointsPhoneLast4(phone string) string {
-	if len(phone) < 4 {
-		return "****"
-	}
-	return phone[len(phone)-4:]
-}
-
-func maskPointsPhone(phone string) string {
-	if len(phone) != 11 {
-		return ""
-	}
-	return phone[:3] + "****" + phone[7:]
+	return points.NormalizePhone(raw)
 }
 
 func pointsInviteFromRow(row rowScanner) (Invite, error) {
@@ -135,14 +103,11 @@ const pointsInviteColumns = `id, inviter_id, invitee_phone, invitee_id, status, 
 	source, created_at, updated_at, bound_at, confirm_due_at, confirmed_at,
 	reward_ledger_id, note`
 
-// InviteRewardAmount returns 20 for female invitees and 15 for everyone else.
-// Missing/unrecognised gender deliberately pays the lower amount: overpaying
-// is much harder to reverse after the points have been spent.
+// InviteRewardAmount re-exports points.InviteRewardAmount. Missing or
+// unrecognised gender deliberately pays the lower amount: overpaying is much
+// harder to reverse after the points have been spent.
 func InviteRewardAmount(cfg PointsConfig, gender string) int {
-	if strings.TrimSpace(gender) == "女性" {
-		return cfg.InviteRewardFemale
-	}
-	return cfg.InviteRewardMale
+	return points.InviteRewardAmount(cfg, gender)
 }
 
 // IsHistoricalParticipant reports whether a phone attended events before v2.
@@ -442,14 +407,6 @@ func (d *DB) StartPendingInviteWindows(ctx context.Context, limit int) (int, err
 	return started, firstErr
 }
 
-// pointsInviteBanned treats an explicit administrator disable as the v2
-// equivalent of the old "封禁" status. "left" is deliberately not included:
-// it is a voluntary pause and withdrawing an invite reward for it would be
-// surprising and hard to explain.
-func pointsInviteBanned(loginStatus, accountStatus string) bool {
-	return loginStatus == "disabled" || accountStatus == "disabled"
-}
-
 // SettleInvite finalizes one due invite. Reward insertion and the status change
 // happen in the same transaction; the reward key makes retries harmless.
 func (d *DB) SettleInvite(ctx context.Context, inviteID int64) (string, *int64, error) {
@@ -488,7 +445,7 @@ func (d *DB) settleInvite(ctx context.Context, inviteID int64, now time.Time) (s
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return "", nil, fmt.Errorf("db: load invitee status: %w", err)
 		}
-		banned = pointsInviteBanned(loginStatus, accountStatus)
+		banned = points.InviteBanned(loginStatus, accountStatus)
 	}
 	if banned {
 		_, err = tx.Exec(ctx,
@@ -525,7 +482,7 @@ func (d *DB) settleInvite(ctx context.Context, inviteID int64, now time.Time) (s
 			UserID:         inv.InviterID,
 			Delta:          amount,
 			Kind:           PointsKindInvite,
-			Reason:         fmt.Sprintf("邀请好友注册（%s）", pointsPhoneLast4(inv.InviteePhone)),
+			Reason:         fmt.Sprintf("邀请好友注册（%s）", points.Last4(inv.InviteePhone)),
 			RefType:        "invite",
 			RefID:          fmt.Sprintf("%d", inviteID),
 			IdempotencyKey: key,
@@ -781,7 +738,7 @@ func (d *DB) ListInvitesFor(ctx context.Context, inviterID int64, limit int) ([]
 		}
 		out = append(out, InviteView{
 			ID:           inv.ID,
-			PhoneMasked:  maskPointsPhone(inv.InviteePhone),
+			PhoneMasked:  points.MaskPhone(inv.InviteePhone),
 			Status:       inv.Status,
 			StatusLabel:  statusLabel,
 			Gender:       inv.Gender,

@@ -9,44 +9,32 @@ import (
 	"strings"
 	"time"
 
+	"github.com/7310C7310C/yixianqian/internal/points"
 	"github.com/jackc/pgx/v5"
 )
 
-// Redemption items. Persisted values from v1; only add, never rename.
+// Redemption items and statuses are persisted values owned by internal/points;
+// re-exported here so existing db and httpserver references keep compiling.
 const (
-	RedeemItemRealLike   = "real_like"
-	RedeemItemPriority   = "priority_signup"
-	RedeemItemWish       = "wish"
-	RedeemItemMatchmaker = "matchmaker"
+	RedeemItemRealLike   = points.RedeemItemRealLike
+	RedeemItemPriority   = points.RedeemItemPriority
+	RedeemItemWish       = points.RedeemItemWish
+	RedeemItemMatchmaker = points.RedeemItemMatchmaker
 )
 
-var RedeemItemLabels = map[string]string{
-	RedeemItemRealLike:   "额外实名喜欢",
-	RedeemItemPriority:   "活动优先报名",
-	RedeemItemWish:       "心愿名额",
-	RedeemItemMatchmaker: "红娘人工推荐",
-}
+var RedeemItemLabels = points.ItemLabels
 
-// Redemption statuses. Persisted values from v1; only add, never rename.
 const (
-	RedeemStatusActive      = "active"
-	RedeemStatusRefunded    = "refunded"
-	RedeemStatusArranged    = "arranged"
-	RedeemStatusPending     = "pending"
-	RedeemStatusRecommended = "recommended"
-	RedeemStatusDone        = "done"
-	RedeemStatusCancelled   = "cancelled"
+	RedeemStatusActive      = points.RedeemStatusActive
+	RedeemStatusRefunded    = points.RedeemStatusRefunded
+	RedeemStatusArranged    = points.RedeemStatusArranged
+	RedeemStatusPending     = points.RedeemStatusPending
+	RedeemStatusRecommended = points.RedeemStatusRecommended
+	RedeemStatusDone        = points.RedeemStatusDone
+	RedeemStatusCancelled   = points.RedeemStatusCancelled
 )
 
-var RedeemStatusLabels = map[string]string{
-	RedeemStatusActive:      "生效中",
-	RedeemStatusRefunded:    "已退穗",
-	RedeemStatusArranged:    "已安排",
-	RedeemStatusPending:     "待处理",
-	RedeemStatusRecommended: "已推荐",
-	RedeemStatusDone:        "已完成",
-	RedeemStatusCancelled:   "已取消",
-}
+var RedeemStatusLabels = points.StatusLabels
 
 var pointsOpenActivityStatuses = map[string]bool{
 	"报名中":   true,
@@ -187,13 +175,6 @@ func (d *DB) IsSignedUp(ctx context.Context, userID, activityID int64) (bool, er
 	return exists, nil
 }
 
-func pointsTargetGender(viewerGender string) string {
-	if strings.TrimSpace(viewerGender) == "男性" {
-		return "女性"
-	}
-	return "男性"
-}
-
 // ListWishTargets returns active, single, opposite-gender users. Only public
 // card fields are exposed; phone/wechat are never selected.
 func (d *DB) ListWishTargets(ctx context.Context, viewerID int64, query string, limit int) ([]WishTarget, error) {
@@ -208,7 +189,7 @@ func (d *DB) ListWishTargets(ctx context.Context, viewerID int64, query string, 
 	if err != nil {
 		return nil, fmt.Errorf("db: load wish viewer: %w", err)
 	}
-	targetGender := pointsTargetGender(viewerGender)
+	targetGender := points.OppositeGender(viewerGender)
 	query = strings.ToLower(strings.TrimSpace(query))
 	rows, err := d.pool.Query(ctx,
 		`SELECT id, COALESCE(NULLIF(nickname, ''), ''), COALESCE(legacy_user_id, ''), gender
@@ -253,7 +234,7 @@ func getWishTarget(ctx context.Context, q pointsActivityQuerier, viewerID, targe
 	if err != nil {
 		return WishTarget{}, fmt.Errorf("db: load wish viewer: %w", err)
 	}
-	targetGender := pointsTargetGender(viewerGender)
+	targetGender := points.OppositeGender(viewerGender)
 	var t WishTarget
 	err = q.QueryRow(ctx,
 		`SELECT id, COALESCE(NULLIF(nickname, ''), ''), COALESCE(legacy_user_id, ''), gender
@@ -271,19 +252,13 @@ func getWishTarget(ctx context.Context, q pointsActivityQuerier, viewerID, targe
 	return t, nil
 }
 
+// pointsItemCost adapts the pure points price rule to db's points error type.
 func pointsItemCost(cfg PointsConfig, item string) (int, error) {
-	switch item {
-	case RedeemItemRealLike:
-		return cfg.RedeemRealLike, nil
-	case RedeemItemPriority:
-		return cfg.RedeemPrioritySignup, nil
-	case RedeemItemWish:
-		return cfg.RedeemWish, nil
-	case RedeemItemMatchmaker:
-		return cfg.RedeemMatchmaker, nil
-	default:
+	cost, ok := points.ItemCost(cfg, item)
+	if !ok {
 		return 0, pointsError(ErrPointsUnavailable, "没有这个兑换项。")
 	}
+	return cost, nil
 }
 
 func sanitizePointsRequestKey(raw string) string {
@@ -850,13 +825,10 @@ func (d *DB) PriorityAvailability(ctx context.Context, activityKey string) (int,
 	return cap - taken, nil
 }
 
-// CanCancelPriority ports points_redeem.can_cancel_priority: a user cancelling
-// at least priority_cancel_hours before the activity start gets a refund.
+// CanCancelPriority re-exports points.CanCancelPriority: a user cancelling at
+// least priority_cancel_hours before the activity start gets a refund.
 func CanCancelPriority(cfg PointsConfig, hoursToStart *float64) bool {
-	if hoursToStart == nil {
-		return false
-	}
-	return *hoursToStart >= float64(cfg.PriorityCancelHours)
+	return points.CanCancelPriority(cfg, hoursToStart)
 }
 
 // PriorityCancelResult reports what happened when a signup was cancelled.

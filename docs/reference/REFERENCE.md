@@ -399,6 +399,7 @@ sources: []
 | `internal/media` | media | — |
 | `internal/pii` | pii | Package pii owns the ID-card encryption and dedupe-hash key derivation. |
 | `internal/platform` | platform | — |
+| `internal/points` | points | — |
 | `internal/regions` | regions | Package regions serves the mainland China province/city/area cascade used by |
 | `internal/tencentface` | tencentface | Package tencentface 实现腾讯云「照片内容合规判定」：先做图像标签 |
 | `migrations` | — | — |

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/7310C7310C/yixianqian/internal/points"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -182,7 +183,7 @@ func scanAdminPointUser(row rowScanner) (AdminPointUser, error) {
 	if err != nil {
 		return AdminPointUser{}, err
 	}
-	u.PhoneMasked = maskPointsPhone(phone)
+	u.PhoneMasked = points.MaskPhone(phone)
 	return u, nil
 }
 
@@ -334,7 +335,7 @@ func (d *DB) ListAdminInvites(ctx context.Context, status string, limit int) ([]
 			&row.CreatedAt, &row.ConfirmDueAt, &row.ConfirmedAt); err != nil {
 			return nil, fmt.Errorf("db: scan admin invite: %w", err)
 		}
-		row.PhoneMasked = maskPointsPhone(phone)
+		row.PhoneMasked = points.MaskPhone(phone)
 		row.StatusLabel = inviteStatusLabels[row.Status]
 		if row.StatusLabel == "" {
 			row.StatusLabel = row.Status

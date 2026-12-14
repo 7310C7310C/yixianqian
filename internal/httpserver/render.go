@@ -23,10 +23,6 @@ func adminAccessFromContext(ctx context.Context) (adminAccess, bool) {
 // render writes a complete HTML page. Output is buffered first; template
 // failures become a plain 500 without leaking internals.
 func (a *App) render(w http.ResponseWriter, r *http.Request, status int, page string, data PageData) {
-	if access, ok := adminAccessFromContext(r.Context()); ok {
-		data.CanPoints = containsString(access.Permissions, adminPermPointsAdjust)
-		data.CanAudit = containsString(access.Permissions, adminPermAudit)
-	}
 	data.ActiveNav = canonicalNav(data.ActiveNav)
 	if data.ActiveNav == "" {
 		data.ActiveNav = navForPage(page)

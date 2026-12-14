@@ -6,16 +6,14 @@ import (
 	"strings"
 
 	"github.com/7310C7310C/yixianqian/internal/db"
+	"github.com/7310C7310C/yixianqian/internal/points"
 )
 
 const pointsInviteShareText = "我在一线牵脱单ing，实名认证的单身青年，你来看看有没有眼缘～"
 
-var pointsItemDescriptions = map[string]string{
-	db.RedeemItemRealLike:   "免费实名喜欢用完后，多一次实名喜欢的机会，不过期。",
-	db.RedeemItemPriority:   "如果活动需要优化男女比例、满员等，你可直接报名，不受规则限制。",
-	db.RedeemItemWish:       "报名成功后，你可以指定一位想认识的人，组织方去邀请TA参加活动，并安排同桌。对方不会知道是你想认识TA。",
-	db.RedeemItemMatchmaker: "填写你的择偶条件，红娘人工帮你物色并牵线。",
-}
+// pointsItemDescriptions is the HTTP-layer name for the copy owned by
+// internal/points.
+var pointsItemDescriptions = points.ItemDescriptions
 
 var pointsRuleNotes = []string{
 	"麦穗不过期、不能转赠、不能提现。",
@@ -32,18 +30,11 @@ var pointsItemOrder = []string{
 }
 
 func pointsItemCostJSON(cfg db.PointsConfig, item string) (int, error) {
-	switch item {
-	case db.RedeemItemRealLike:
-		return cfg.RedeemRealLike, nil
-	case db.RedeemItemPriority:
-		return cfg.RedeemPrioritySignup, nil
-	case db.RedeemItemWish:
-		return cfg.RedeemWish, nil
-	case db.RedeemItemMatchmaker:
-		return cfg.RedeemMatchmaker, nil
-	default:
+	cost, ok := points.ItemCost(cfg, item)
+	if !ok {
 		return 0, errors.New("unknown item")
 	}
+	return cost, nil
 }
 
 func (a *App) pointsRegisterURL(code string) string {

@@ -1,6 +1,10 @@
 package db
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/7310C7310C/yixianqian/internal/points"
+)
 
 func TestNormalizePointsPhone(t *testing.T) {
 	cases := map[string]string{
@@ -52,21 +56,21 @@ func TestPointsConfigDefaultsMatchLegacy(t *testing.T) {
 
 func TestPointsConfigOverrideParsing(t *testing.T) {
 	cfg := DefaultPointsConfig()
-	cfg, ok := applyPointsConfigOverride("invite_confirm_days", "3", cfg)
+	cfg, ok := points.ApplyOverride("invite_confirm_days", "3", cfg)
 	if !ok || cfg.InviteConfirmDays != 3 {
 		t.Fatalf("confirm override = %+v ok=%v", cfg, ok)
 	}
-	cfg, _ = applyPointsConfigOverride("priority_ratio", "0.45", cfg)
+	cfg, _ = points.ApplyOverride("priority_ratio", "0.45", cfg)
 	if cfg.PriorityRatio != 0.45 {
 		t.Fatalf("ratio = %v", cfg.PriorityRatio)
 	}
 	// Old config accepted "20.0" for integer fields.
-	cfg, _ = applyPointsConfigOverride("redeem_wish", "35.0", cfg)
+	cfg, _ = points.ApplyOverride("redeem_wish", "35.0", cfg)
 	if cfg.RedeemWish != 35 {
 		t.Fatalf("wish = %d", cfg.RedeemWish)
 	}
 	// Broken overrides fall back to defaults rather than crashing the request.
-	cfg, _ = applyPointsConfigOverride("redeem_wish", "not-a-number", cfg)
+	cfg, _ = points.ApplyOverride("redeem_wish", "not-a-number", cfg)
 	if cfg.RedeemWish != 30 {
 		t.Fatalf("broken override = %d, want default 30", cfg.RedeemWish)
 	}
@@ -92,13 +96,13 @@ func TestCanCancelPriority(t *testing.T) {
 }
 
 func TestPointsTargetGender(t *testing.T) {
-	if got := pointsTargetGender("男性"); got != "女性" {
+	if got := points.OppositeGender("男性"); got != "女性" {
 		t.Fatalf("male viewer target = %q", got)
 	}
-	if got := pointsTargetGender("女性"); got != "男性" {
+	if got := points.OppositeGender("女性"); got != "男性" {
 		t.Fatalf("female viewer target = %q", got)
 	}
-	if got := pointsTargetGender(""); got != "男性" {
+	if got := points.OppositeGender(""); got != "男性" {
 		t.Fatalf("empty gender target = %q", got)
 	}
 }

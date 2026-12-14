@@ -26,23 +26,19 @@ type MediaView struct {
 type PageData struct {
 	Title      string
 	User       *db.User
-	LegacyID   string
 	CSRFToken  string
 	Error      string
 	Notice     string
 	Next       string
 	Token      string
 	Phone      string
-	Name       string
-	Media      []MediaView
 	MediaMaxMB int
 	// Data is an optional page-specific payload. Feature modules should use
 	// this instead of growing PageData for every page, which keeps parallel
 	// work from conflicting in this shared file.
-	Data         any
-	ActiveNav    string
-	ActiveSubnav string
-	PageCSS      string
+	Data      any
+	ActiveNav string
+	PageCSS   string
 	// PublicLanding marks the anonymous English-only landing page. The layout
 	// renders it without the Chinese shell header / skip link and drops the
 	// 「· 一线牵」 title suffix.
@@ -69,19 +65,12 @@ type PageData struct {
 	LoginError string
 	// LoginNotice is a fixed notice code (logged_out / activated).
 	LoginNotice string
-	// NoticeCopyKey renders a JS-injected notice instead of the server-side
-	// Chinese Notice string on scan-safe pages (e.g. /login?logged_out=1).
-	NoticeCopyKey string
 	// ErrorCode selects the public-copy.js error table on the scan-safe public
 	// error page; publicErrorData repeats it for template assertions.
 	ErrorCode string
 	// FeishuURL 是飞书版入口；render 会为所有页面填入默认值，模板无需区分
 	// GET/POST 渲染路径。
 	FeishuURL string
-	// CanPoints / CanAudit control admin navigation visibility. The renderer
-	// fills them from the admin access stored on the request context.
-	CanPoints bool
-	CanAudit  bool
 }
 
 // Templates holds one cloned template set per page so each page can define its
