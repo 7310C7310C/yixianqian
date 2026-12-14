@@ -140,6 +140,8 @@ func TestIntegrationAdminBroadcast(t *testing.T) {
 	}
 	if body := readBody(t, resp); !strings.Contains(body, title) || !strings.Contains(body, "全员消息") {
 		t.Fatalf("admin broadcasts page missing title/header")
+	} else if !strings.Contains(body, "单张不超过 10MB") {
+		t.Fatalf("admin broadcasts page missing media size hint")
 	}
 	resp = aliceClient.getWithHeaders("/admin/broadcasts", map[string]string{"Sec-Fetch-Dest": "iframe"})
 	if resp.StatusCode != http.StatusForbidden {

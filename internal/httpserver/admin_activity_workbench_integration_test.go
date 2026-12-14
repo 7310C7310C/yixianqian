@@ -68,7 +68,7 @@ func TestIntegrationAdminActivityWorkbenchAccessAndRoster(t *testing.T) {
 		t.Fatalf("workbench status = %d body=%s", resp.StatusCode, body)
 	}
 	for _, want := range []string{"工作台", "报名/签到名单", signupUser.Name, wantMask,
-		"站内广播", "快速设置", "分组 / 一对一", "匹配总览",
+		"站内广播", "快速设置", "分组 / 一对一", "匹配总览", "最大 10 MB",
 		`href="/admin/matching/group/` + strconv.FormatInt(activity.ID, 10) + `"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("workbench missing %q", want)

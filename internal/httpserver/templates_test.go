@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io/fs"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -297,6 +298,57 @@ func TestLayoutLoadsAdminCSSOnce(t *testing.T) {
 				t.Fatalf("layout missing page stylesheet %q", tc.wantCSS)
 			}
 		})
+	}
+}
+
+// TestPublicHomeAndCSSModulesDoNotLoadAdminCSS guards the single admin.css
+// load point: the public landing page never links it, and module CSS must not
+// reintroduce @import coupling (layout injects admin.css for admin pages).
+func TestPublicHomeAndCSSModulesDoNotLoadAdminCSS(t *testing.T) {
+	tpl, err := LoadTemplates()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := tpl.Render(&buf, "home", PageData{
+		Title: publicLandingTitle, PublicLanding: true, LoginOpen: true,
+		Data: homePageData{},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(buf.String(), "/static/admin.css") {
+		t.Fatal("public home render references /static/admin.css")
+	}
+
+	commentRE := regexp.MustCompile(`(?s)/\*.*?\*/`)
+	importRE := regexp.MustCompile(`(?i)@import\s+[^;]*admin\.css`)
+	cssCount := 0
+	err = fs.WalkDir(webassets.FS, "static", func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		if strings.HasSuffix(path, ".gz") || strings.HasSuffix(path, ".br") || !strings.HasSuffix(path, ".css") {
+			return nil
+		}
+		body, err := fs.ReadFile(webassets.FS, path)
+		if err != nil {
+			return err
+		}
+		cssCount++
+		css := commentRE.ReplaceAllString(string(body), "")
+		if loc := importRE.FindString(css); loc != "" {
+			t.Errorf("%s has duplicate admin.css @import: %q", path, loc)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cssCount == 0 {
+		t.Fatal("no embedded CSS files found under static/")
 	}
 }
 
