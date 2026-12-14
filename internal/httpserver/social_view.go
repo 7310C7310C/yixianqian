@@ -84,16 +84,6 @@ type CardView struct {
 	IsSelf          bool              `json:"is_self"`
 }
 
-// SocialUserRef is a compact person reference used by likes/mutual pages.
-type SocialUserRef struct {
-	ID       int64  `json:"target_id"`
-	OpenID   string `json:"openid"`
-	UserID   string `json:"user_id"`
-	Nickname string `json:"nickname"`
-	Gender   string `json:"gender"`
-	Photo    string `json:"photo"`
-}
-
 func socialCardOpenID(p db.SocialProfile) string {
 	if p.LegacyOpenID != "" {
 		return p.LegacyOpenID
@@ -298,20 +288,6 @@ func socialAgeOn(birthday *time.Time, now time.Time) int {
 		return 0
 	}
 	return age
-}
-
-func socialUserRef(p db.SocialProfile) SocialUserRef {
-	ref := SocialUserRef{
-		ID:       p.ID,
-		OpenID:   socialCardOpenID(p),
-		UserID:   p.LegacyID,
-		Nickname: p.DisplayName(),
-		Gender:   p.Gender,
-	}
-	if len(p.Photos) > 0 {
-		ref.Photo = socialPhotoView(p.Photos[0]).ThumbURL
-	}
-	return ref
 }
 
 func socialLikeStatusLabel(pair db.LikePair) string {

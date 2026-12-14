@@ -78,19 +78,6 @@ type CardsPageData struct {
 	Error         string
 }
 
-// MutualView is one mutual match, with contact fields gated by consent.
-type MutualView struct {
-	Other          SocialUserRef
-	LikeType       string
-	Message        string
-	MyWechat       string
-	TheirWechat    string
-	WechatRequired bool
-	WechatStatus   string
-	WaitingOther   bool
-	Since          string
-}
-
 // LikedMeView is one incoming like. Anonymous rows never carry an identity.
 type LikedMeView struct {
 	Anonymous bool
@@ -101,61 +88,6 @@ type LikedMeView struct {
 	Real      bool
 	Status    string
 	Since     string
-}
-
-// MyLikeView is one outgoing like, including expired anonymous rows.
-type MyLikeView struct {
-	ID          int64
-	Target      SocialUserRef
-	Mutual      bool
-	Active      bool
-	LikeType    string
-	Message     string
-	Status      string
-	StatusLabel string
-	Since       string
-	Age         int
-	Church      string
-}
-
-// SocialNotificationView is a safe notification projection.
-type SocialNotificationView struct {
-	ID         int64
-	Kind       string
-	Title      string
-	Body       string
-	Link       string
-	Read       bool
-	Created    string
-	IsActivity bool
-}
-
-// LikesPageData backs the /likes hub.
-type LikesPageData struct {
-	MutualCount           int
-	LikedMeCount          int
-	MyLikesCount          int
-	MyMessagesCount       int
-	ReceivedMessagesCount int
-	Notifications         []SocialNotificationView
-	Unread                int
-	Praise                db.PraiseState
-	CanInteract           bool
-}
-
-// MutualPageData backs /mutual.
-type MutualPageData struct {
-	Items []MutualView
-}
-
-// LikedMePageData backs /liked_me.
-type LikedMePageData struct {
-	Items []LikedMeView
-}
-
-// MyLikesPageData backs /my_likes.
-type MyLikesPageData struct {
-	Items []MyLikeView
 }
 
 // cardPageDeps lets aggregated callers (home) reuse quota/praise they already
@@ -523,86 +455,6 @@ func socialMaxInt(a, b int) int {
 	return b
 }
 
-func socialFlash(notice, errMsg string, q url.Values) (string, string) {
-	if v := q.Get("liked"); v == "1" {
-		notice = "喜欢已送出。"
-	}
-	if q.Get("mutual") == "1" {
-		notice = "你们相互喜欢了！可以去「相互喜欢」查看微信号。"
-	}
-	if q.Get("praised") == "1" {
-		notice = "已点赞。"
-	}
-	if q.Get("unpraised") == "1" {
-		notice = "已取消点赞。"
-	}
-	switch q.Get("like_error") {
-	case "":
-	case "self":
-		errMsg = "不能喜欢自己。"
-	case "same_gender":
-		errMsg = "仅限异性之间喜欢。"
-	case "target":
-		errMsg = "对方目前不在牵线名单中。"
-	case "already":
-		errMsg = "你已经喜欢过TA了。"
-	case "quota":
-		errMsg = "本月喜欢额度已用完，月初会补满。"
-	case "message":
-		errMsg = "附言需 10 至 500 字。"
-	case "type":
-		errMsg = "喜欢类型不正确。"
-	default:
-		errMsg = "喜欢没有送出，请稍后再试。"
-	}
-	if q.Get("feedback") == "1" {
-		notice = "反馈已提交，谢谢你的提醒。"
-	}
-	switch q.Get("praise_error") {
-	case "":
-	case "self":
-		errMsg = "不能给自己点赞。"
-	case "same_gender":
-		errMsg = "仅限异性之间点赞。"
-	case "target":
-		errMsg = "对方目前不在牵线名单中。"
-	case "quota":
-		errMsg = "今天已经点满 10 个赞了，明天再来。"
-	default:
-		errMsg = "点赞没有送出，请稍后再试。"
-	}
-	return notice, errMsg
-}
-
-func mutualViews(o db.SocialOverview) []MutualView {
-	pairs := uniqueMutualPairs(o)
-	out := make([]MutualView, 0, len(pairs))
-	for _, pair := range pairs {
-		out = append(out, mutualView(o, pair))
-	}
-	return out
-}
-
-func mutualView(o db.SocialOverview, pair db.LikePair) MutualView {
-	view := MutualView{
-		Other:    socialUserRef(pair.Other),
-		LikeType: pair.Like.LikeType,
-		Message:  mutualMessage(o, pair),
-		Since:    formatSocialTime(pair.Like.CreatedAt),
-	}
-	status, required, waiting := mutualWechatStatus(o.Me, pair.Other)
-	view.WechatStatus = status
-	view.WechatRequired = required
-	view.WaitingOther = waiting
-	if strings.TrimSpace(o.Me.Wechat) != "" {
-		view.MyWechat = o.Me.Wechat
-	}
-	if status == wechatStatusReady {
-		view.TheirWechat = pair.Other.Wechat
-	}
-	return view
-}
-
 func likedMeViews(o db.SocialOverview) []LikedMeView {
 	out := make([]LikedMeView, 0, len(o.LikesMe))
 	for _, pair := range o.LikesMe {
@@ -624,30 +476,6 @@ func likedMeViews(o db.SocialOverview) []LikedMeView {
 			view.Nickname = "匿名用户"
 		}
 		out = append(out, view)
-	}
-	return out
-}
-
-func myLikeViews(o db.SocialOverview, now ...time.Time) []MyLikeView {
-	at := time.Time{}
-	if len(now) > 0 {
-		at = now[0]
-	}
-	out := make([]MyLikeView, 0, len(o.MyLikes))
-	for _, pair := range o.MyLikes {
-		out = append(out, MyLikeView{
-			ID:          pair.Like.ID,
-			Target:      socialUserRef(pair.Other),
-			Mutual:      pair.Mutual,
-			Active:      pair.Active,
-			LikeType:    pair.Like.LikeType,
-			Message:     pair.Like.Message,
-			Status:      pair.Like.Status,
-			StatusLabel: socialLikeStatusLabel(pair),
-			Since:       formatSocialTime(pair.Like.CreatedAt),
-			Age:         socialAgeOn(pair.Other.Birthday, at),
-			Church:      pair.Other.Church,
-		})
 	}
 	return out
 }

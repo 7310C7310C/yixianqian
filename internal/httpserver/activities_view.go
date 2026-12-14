@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/7310C7310C/yixianqian/internal/db"
 )
@@ -69,43 +68,6 @@ type ActivityView struct {
 	// observedAt freezes the request time so the derived status and the
 	// capability flags always agree with each other.
 	observedAt time.Time
-}
-
-// ActivitiesPageData is the payload for GET /activities.
-type ActivitiesPageData struct {
-	OpenActivities  []ActivityView
-	OtherActivities []ActivityView
-}
-
-// ActivityDetailPageData is the payload for GET /activities/{id}.
-type ActivityDetailPageData struct {
-	Activity      ActivityView
-	RosterVisible bool
-	RosterCount   int
-	PaymentQR     bool
-}
-
-// MyActivitiesPageData is the payload for GET /my_activities.
-type MyActivitiesPageData struct {
-	Activities []ActivityView
-}
-
-// ActivitySignupView is the privacy-safe roster row. It intentionally has no
-// phone, real name or open id.
-type ActivitySignupView struct {
-	UserID     string `json:"user_id"`
-	Nickname   string `json:"nickname"`
-	Gender     string `json:"gender"`
-	Initial    string `json:"-"`
-	ProfileURL string `json:"-"`
-}
-
-// ActivitySignupsPageData is the payload for GET /activities/{id}/signups.
-type ActivitySignupsPageData struct {
-	Activity ActivityView
-	Signups  []ActivitySignupView
-	Visible  bool
-	Count    int
 }
 
 func buildActivityView(a db.Activity, now time.Time) ActivityView {
@@ -257,37 +219,6 @@ func activityTimeText(t *time.Time) string {
 		return "待定"
 	}
 	return t.In(activityTimeZone).Format("2006-01-02 15:04")
-}
-
-// activityBackURL keeps subpage back-links on the canonical activity path.
-func activityBackURL(activityNo string) string {
-	return "/activities/" + url.PathEscape(activityNo)
-}
-
-func buildActivitySignupViews(rows []db.ActivitySignup) []ActivitySignupView {
-	out := make([]ActivitySignupView, 0, len(rows))
-	for _, row := range rows {
-		nickname := strings.TrimSpace(row.Nickname)
-		if nickname == "" {
-			nickname = "未命名"
-		}
-		initial := "?"
-		if r, _ := utf8.DecodeRuneInString(nickname); r != utf8.RuneError {
-			initial = string(r)
-		}
-		profile := ""
-		if row.LegacyUserID != "" {
-			profile = "/u/" + url.PathEscape(row.LegacyUserID)
-		}
-		out = append(out, ActivitySignupView{
-			UserID:     row.LegacyUserID,
-			Nickname:   nickname,
-			Gender:     row.Gender,
-			Initial:    initial,
-			ProfileURL: profile,
-		})
-	}
-	return out
 }
 
 func activityGateMessage(kind, status string) string {
