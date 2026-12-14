@@ -21,26 +21,6 @@ const (
 	adminBroadcastBodyMax  = 2000
 )
 
-type adminActivityRow struct {
-	db.Activity
-	SignupCount    int
-	CheckedInCount int
-}
-
-// adminActivitiesSummary powers the list page stat strip. It is derived from
-// the already-loaded rows so the page stays a single round trip.
-type adminActivitiesSummary struct {
-	Total     int
-	Open      int
-	Signups   int
-	CheckedIn int
-}
-
-type adminActivitiesPageData struct {
-	Activities []adminActivityRow
-	Summary    adminActivitiesSummary
-}
-
 type adminActivityEditPageData struct {
 	Activity *db.Activity
 	IsNew    bool
@@ -127,49 +107,12 @@ func adminActivityStatusKnown(status string) bool {
 	return containsString(adminActivityStatuses, status)
 }
 
-func (a *App) handleAdminActivitiesPage(w http.ResponseWriter, r *http.Request, access adminAccess) {
-	// 管理台 iframe 内不再渲染 SSR 活动列表：直接切到 v1 原版活动管理（native_admin）。
-	// 顶层 document 已在 adminHTML 包装层 303 到 /?admin=1；无 header 的 CLI/测试仍渲染 SSR。
-	if r.Header.Get("Sec-Fetch-Dest") == "iframe" {
-		w.Header().Set("Cache-Control", "no-store")
-		http.Redirect(w, r, "/app?native_admin=1&p=group_admin", http.StatusSeeOther)
-		return
-	}
-	activities, err := a.db.ListActivities(r.Context())
-	if err != nil {
-		a.logger(r).Error("list admin activities failed", "error", err)
-		a.renderError(w, r, http.StatusInternalServerError, "系统暂时无法处理", "请稍后再试。")
-		return
-	}
-	stats, err := a.db.AdminActivitySigninStats(r.Context())
-	if err != nil {
-		a.logger(r).Error("load admin activity stats failed", "error", err)
-		a.renderError(w, r, http.StatusInternalServerError, "系统暂时无法处理", "请稍后再试。")
-		return
-	}
-	rows := make([]adminActivityRow, 0, len(activities))
-	summary := adminActivitiesSummary{Total: len(activities)}
-	for _, activity := range activities {
-		row := adminActivityRow{Activity: activity, SignupCount: activity.CurrentSignup}
-		if stat, ok := stats[activity.ID]; ok {
-			row.SignupCount = stat.SignupCount
-			row.CheckedInCount = stat.CheckedInCount
-		}
-		if activity.Status == db.ActivityStatusOpen {
-			summary.Open++
-		}
-		summary.Signups += row.SignupCount
-		summary.CheckedIn += row.CheckedInCount
-		rows = append(rows, row)
-	}
-	a.render(w, r, http.StatusOK, "admin_activities", PageData{
-		Title: "活动列表", User: &access.User,
-		Data:         adminActivitiesPageData{Activities: rows, Summary: summary},
-		PageCSS:      "admin.css",
-		ActiveNav:    "activities",
-		ActiveSubnav: "list",
-		Notice:       r.URL.Query().Get("notice"),
-	})
+func (a *App) handleAdminActivitiesPage(w http.ResponseWriter, r *http.Request, _ adminAccess) {
+	// 管理台不再渲染 SSR 活动列表：统一切到 v1 原版活动管理（native_admin）。
+	// 顶层 document 已在 adminHTML 包装层 303 到 /?admin=1；鉴权与活动权限由包装层
+	// 先行校验，这里只负责跳转，因此 CLI/测试等无 header 请求也拿到同一目标。
+	w.Header().Set("Cache-Control", "no-store")
+	http.Redirect(w, r, "/app?native_admin=1&p=group_admin", http.StatusSeeOther)
 }
 
 func (a *App) handleAdminActivityNew(w http.ResponseWriter, r *http.Request, access adminAccess) {

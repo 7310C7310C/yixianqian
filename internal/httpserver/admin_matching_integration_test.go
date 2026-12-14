@@ -161,17 +161,13 @@ func TestIntegrationAdminMatchingPagesAccessAndEntryLinks(t *testing.T) {
 		}
 	}
 
-	// The activity list and workbench expose real console entries, and the
-	// workbench roster links back to the matching overview.
+	// 活动列表没有 SSR 入口：管理台路由 303 到 v1 原版控制台；工作台仍暴露
+	// 真实匹配入口，并回链匹配总览。
 	resp = managerClient.get("/admin/activities")
-	activityList := readBody(t, resp)
-	for _, want := range []string{
-		`href="/admin/matching/group/` + strconv.FormatInt(groupActivityID, 10) + `"`,
-		`href="/admin/matching/onetoone/` + strconv.FormatInt(onetooneActivityID, 10) + `"`,
-	} {
-		if !strings.Contains(activityList, want) {
-			t.Fatalf("activity list missing %q", want)
-		}
+	if resp.StatusCode != http.StatusSeeOther ||
+		resp.Header.Get("Location") != "/app?native_admin=1&p=group_admin" {
+		t.Fatalf("activity list status=%d location=%q, want 303 to native console",
+			resp.StatusCode, resp.Header.Get("Location"))
 	}
 	resp = managerClient.get("/admin/activities/" + strconv.FormatInt(groupActivityID, 10))
 	workbench := readBody(t, resp)

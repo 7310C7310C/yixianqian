@@ -242,18 +242,80 @@ func TestStaticDirectVariantPathsAre404(t *testing.T) {
 }
 
 func TestAcceptsBrotli(t *testing.T) {
-	for header, want := range map[string]bool{
-		"": false, "br": true, "gzip, br": true, "br;q=0": false, "deflate": false,
-		"BR": true, "br;q=0.0": false, "br; q=0.000": false, "br;q=0.5": true,
-		"gzip, br;q=0": false, "gzip;q=0, br;q=0.001": true,
-		// Same exact-token rule as gzip: aliases and malformed q are refusals.
-		"brotli": false, "x-br": false, "brx": false,
-		"br;q=abc": false, "br;q=": false, "br;q=-1": false,
-		"br;q=1, br;q=0": false, "br;q=0, br;q=1": false,
-		"br;level=1": true, "br;q=1;level=1": true,
-	} {
-		if got := acceptsBrotli(header); got != want {
-			t.Fatalf("acceptsBrotli(%q)=%v want %v", header, got, want)
+	cases := []struct {
+		header string
+		want   bool
+	}{
+		// Bare token, case-insensitive, other encodings ignored.
+		{"", false},
+		{"br", true},
+		{"BR", true},
+		{"gzip, br", true},
+		{"deflate", false},
+		{"brotli", false},
+		{"x-br", false},
+		{"brx", false},
+		{"foo br", false},
+
+		// nginx accepts q values made only of digits/dots with a non-zero digit.
+		{"br;q=1", true},
+		{"br;q=0.5", true},
+		{"br;q=0.001", true},
+		{"br;q=0.00000001", true},
+		{"br;q=.5", true},
+		{"br;q=1.", true},
+		{"br;q=00.5", true},
+		{"br;q =0.5", true},
+		{"br ; q=1", true},
+
+		// Explicit refusals: zero quality or a q value starting outside [0-9.,].
+		{"br;q=0", false},
+		{"br;q=0.0", false},
+		{"br;q=0.000", false},
+		{"br;q=00.0", false},
+		{"br;q=0.", false},
+		{"br;q=.0", false},
+		{"br;q=000", false},
+		{"br;q=0.00000000", false},
+		{"br;q=+1", false},
+		{"br;q=-1", false},
+		{"br;q=1e3", false},
+		{"br;q=NaN", false},
+		{"br;q=0x1", false},
+		{"br;q=abc", false},
+		{"br;q=", false},
+		{"br;q", false},
+		{"br;q==1", false},
+		// The map's [^0-9.,] branch can consume the space after "=", so a
+		// leading space in the q value refuses (PCRE backtracking quirk).
+		{"br;q= 0.5", false},
+
+		// Anything after q besides whitespace does not match the map.
+		{"br;level=1", false},
+		{"br;foo=bar", false},
+		{"br;q=1;level=1", false},
+		{"br;q=1;q=0", false},
+		{"br;q=0;q=1", false},
+
+		// Multiple tokens: one explicit refusal wins over an accepting token.
+		{"gzip, br;q=0", false},
+		{"br;q=1, br;q=0", false},
+		{"br;q=0, br;q=1", false},
+		{"gzip;q=0, br;q=0.001", true},
+
+		// nginx keeps the first matching map entry, so a token that matches
+		// neither the refusal nor the accept rule is ignored instead of
+		// vetoing another accepting token.
+		{"br;level=1, br", true},
+		{"br;q=1e3, br", true},
+		{"br;q=00.0, br", true},
+		{"br;q=0;level=1, br", true},
+		// A q value starting outside [0-9.,] does match the refusal entry.
+		{"br;q=abc, br", false},
+	}
+	for _, tc := range cases {
+		if got := acceptsBrotli(tc.header); got != tc.want {
+			t.Fatalf("acceptsBrotli(%q)=%v want %v", tc.header, got, tc.want)
 		}
 	}
 }

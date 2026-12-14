@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/7310C7310C/yixianqian/internal/db"
-	"github.com/7310C7310C/yixianqian/internal/platform"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -46,7 +45,24 @@ func TestIntegrationAdminActivityWorkbenchAccessAndRoster(t *testing.T) {
 	reviewerClient := loginMessageClient(t, database, server, reviewer)
 	plainClient := loginMessageClient(t, database, server, plain)
 
-	resp := managerClient.get("/admin/activities/" + strconv.FormatInt(activity.ID, 10))
+	// The list route keeps its RBAC gate but no longer renders SSR: permitted
+	// managers go straight to the native console.
+	resp := managerClient.get("/admin/activities")
+	if resp.StatusCode != http.StatusSeeOther ||
+		resp.Header.Get("Location") != "/app?native_admin=1&p=group_admin" {
+		t.Fatalf("activity list status=%d location=%q, want 303 to native console",
+			resp.StatusCode, resp.Header.Get("Location"))
+	}
+	if cc := resp.Header.Get("Cache-Control"); cc != "no-store" {
+		t.Fatalf("activity list cache-control = %q, want no-store", cc)
+	}
+	for name, client := range map[string]*wsClient{"reviewer": reviewerClient, "plain": plainClient} {
+		if denied := client.get("/admin/activities"); denied.StatusCode != http.StatusForbidden {
+			t.Fatalf("%s activity list status = %d, want 403", name, denied.StatusCode)
+		}
+	}
+
+	resp = managerClient.get("/admin/activities/" + strconv.FormatInt(activity.ID, 10))
 	body := readBody(t, resp)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("workbench status = %d body=%s", resp.StatusCode, body)
@@ -454,37 +470,17 @@ func TestIntegrationAdminActivityListQuickSettingsAndRedirects(t *testing.T) {
 	if _, err := database.SignupActivity(ctx, signupUser.ID, activity.ActivityNo); err != nil {
 		t.Fatalf("signup: %v", err)
 	}
-	mediaID, err := platform.NewUUID()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := database.CreateMedia(ctx, db.Media{
-		ID: mediaID, UserID: manager.ID, OriginalName: "list-poster.png",
-		ObjectKey: "media/" + mediaID + ".png", ThumbKey: "media/" + mediaID + "_thumb.jpg",
-		ContentType: "image/png", ByteSize: 10, ThumbSize: 5, Width: 40, Height: 30,
-	}); err != nil {
-		t.Fatalf("create poster media: %v", err)
-	}
-	if err := database.SetActivityPoster(ctx, activity.ID, mediaID); err != nil {
-		t.Fatalf("set poster: %v", err)
-	}
 
 	client := loginMessageClient(t, database, server, manager)
+	// The list page is a pure redirect now.
 	resp := client.get("/admin/activities")
-	listHTML := readBody(t, resp)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("list status = %d body=%s", resp.StatusCode, listHTML)
+	if resp.StatusCode != http.StatusSeeOther ||
+		resp.Header.Get("Location") != "/app?native_admin=1&p=group_admin" {
+		t.Fatalf("list status = %d location = %q, want 303 to native console",
+			resp.StatusCode, resp.Header.Get("Location"))
 	}
-	for _, want := range []string{
-		"工作台",
-		`href="/admin/activities/` + strconv.FormatInt(activity.ID, 10) + `"`,
-		`/admin/activities/` + strconv.FormatInt(activity.ID, 10) + `/poster?size=thumb`,
-		"已签到",
-		"报名 1",
-	} {
-		if !strings.Contains(listHTML, want) {
-			t.Fatalf("list missing %q", want)
-		}
+	if body := readBody(t, resp); strings.Contains(body, `class="admin-`) {
+		t.Fatalf("list redirect still renders the SSR list: %q", body)
 	}
 
 	// The quick-settings form reuses the normal update endpoint.
@@ -492,7 +488,7 @@ func TestIntegrationAdminActivityListQuickSettingsAndRedirects(t *testing.T) {
 	if activity.StartAt != nil {
 		startAt = activity.StartAt.Format("2006-01-02T15:04")
 	}
-	csrf := client.pageCSRF("/admin/activities")
+	csrf := client.pageCSRF("/admin/activities/new")
 	resp = client.postForm("/admin/activities/"+strconv.FormatInt(activity.ID, 10),
 		url.Values{"name": {"缺少 CSRF"}})
 	if resp.StatusCode != http.StatusForbidden {

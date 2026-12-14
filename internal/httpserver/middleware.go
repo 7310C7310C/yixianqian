@@ -496,9 +496,12 @@ func staticETag(path, encoding string) string {
 
 // acceptsGzip reports whether the Accept-Encoding header allows gzip.
 //
-// The rule is deliberately order-independent and shared with the edge nginx
-// map: every gzip token must accept it, and a single explicit refusal
-// (q=0, q=0.000, a malformed q, or a negative q) wins. Only the exact "gzip"
+// The rule mirrors the three regex entries of the edge nginx map in
+// deploy/nginx/relay-next.conf ($yxq_static_gzip): a bare "gzip" token or a q
+// value made only of digits/dots with at least one non-zero digit accepts;
+// q=0/0.0 and a q value starting outside [0-9.,] refuse. Anything else (extra
+// parameters, malformed q) matches neither map entry and is ignored unless
+// another gzip token accepts; a refusal anywhere wins. Only the exact "gzip"
 // token counts, so legacy aliases such as "x-gzip" stay identity — the relay
 // normalises the header it forwards ($yxq_upstream_ae), which keeps both
 // layers deciding identically.
@@ -506,38 +509,156 @@ func acceptsGzip(header string) bool {
 	return acceptsEncoding(header, "gzip")
 }
 
-// acceptsBrotli applies the same exact-token, refusal-wins rule as gzip so
-// edge and origin cannot disagree about a single encoding.
+// acceptsBrotli applies the same exact-token, refusal-wins map rules as gzip
+// so edge and origin cannot disagree about a single encoding.
 func acceptsBrotli(header string) bool {
 	return acceptsEncoding(header, "br")
 }
 
+// acceptsEncoding reproduces the nginx maps in deploy/nginx/relay-next.conf
+// ($yxq_static_br / $yxq_static_gzip). nginx uses the first matching entry and
+// the refusal entry is listed first, so a refused token anywhere in the header
+// wins over accepting tokens. A token matching neither entry (extra
+// parameters, q=00.0, q=1e3, ...) is ignored and does not veto another token.
+//
+// The map's [^0-9.,] refusal branch also matches a whitespace character right
+// after "q=" once the q=0 branch fails, so "gzip;q= 0.5" refuses while
+// "gzip;q =0.5" accepts. Keep this in sync with the nginx maps.
 func acceptsEncoding(header, encoding string) bool {
 	accepted := false
-	for _, part := range strings.Split(header, ",") {
-		fields := strings.Split(strings.TrimSpace(part), ";")
-		if !strings.EqualFold(strings.TrimSpace(fields[0]), encoding) {
+	for _, token := range strings.Split(header, ",") {
+		i := skipEncodingSpace(token, 0)
+		if !hasPrefixFoldASCII(token[i:], encoding) {
 			continue
 		}
-		quality := 1.0
-		for _, param := range fields[1:] {
-			key, value, found := strings.Cut(strings.TrimSpace(param), "=")
-			if !found || !strings.EqualFold(strings.TrimSpace(key), "q") {
-				continue
-			}
-			parsed, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
-			if err != nil {
-				return false
-			}
-			quality = parsed
-			break
+		i += len(encoding)
+		i = skipEncodingSpace(token, i)
+		if i == len(token) {
+			accepted = true
+			continue
 		}
-		if quality <= 0 {
+		if token[i] != ';' {
+			continue
+		}
+		i = skipEncodingSpace(token, i+1)
+		if i == len(token) || (token[i] != 'q' && token[i] != 'Q') {
+			continue
+		}
+		i = skipEncodingSpace(token, i+1)
+		if i == len(token) || token[i] != '=' {
+			continue
+		}
+		switch classifyEncodingQuality(token[i+1:]) {
+		case encodingQualityRefused:
 			return false
+		case encodingQualityAccepted:
+			accepted = true
 		}
-		accepted = true
 	}
 	return accepted
+}
+
+type encodingQualityDecision int
+
+const (
+	encodingQualityIgnored encodingQualityDecision = iota
+	encodingQualityRefused
+	encodingQualityAccepted
+)
+
+// classifyEncodingQuality applies the map's refusal entry before its accept
+// entry to one q value: a value starting outside [0-9.,] (including a leading
+// space) refuses, as does a value made only of zeros. Otherwise the value must
+// be digits/dots with at least one non-zero digit to accept. Anything else
+// matches neither entry and is ignored.
+func classifyEncodingQuality(value string) encodingQualityDecision {
+	if value == "" {
+		return encodingQualityIgnored
+	}
+	c := value[0]
+	if isNginxSpace(c) {
+		return encodingQualityRefused
+	}
+	if c == '0' {
+		if zeroEncodingQuality(value) {
+			return encodingQualityRefused
+		}
+	} else if c == ',' {
+		return encodingQualityIgnored // commas delimit tokens; unreachable here
+	} else if c != '.' && (c < '1' || c > '9') {
+		return encodingQualityRefused
+	}
+	nonZero := false
+	for i := 0; i < len(value); i++ {
+		c = value[i]
+		switch {
+		case c >= '0' && c <= '9':
+			nonZero = nonZero || c != '0'
+		case c == '.':
+		case isNginxSpace(c):
+			// A q value may end with whitespace, but nothing may follow it.
+			for ; i < len(value); i++ {
+				if !isNginxSpace(value[i]) {
+					return encodingQualityIgnored
+				}
+			}
+		default:
+			return encodingQualityIgnored
+		}
+	}
+	if nonZero {
+		return encodingQualityAccepted
+	}
+	return encodingQualityIgnored
+}
+
+// zeroEncodingQuality reports whether value is "0" or "0." followed only by
+// zeros and trailing whitespace, i.e. the map's q=0 refusal branch.
+func zeroEncodingQuality(value string) bool {
+	i := 1 // value[0] == '0'
+	if i < len(value) && value[i] == '.' {
+		i++
+		for i < len(value) && value[i] == '0' {
+			i++
+		}
+	}
+	i = skipEncodingSpace(value, i)
+	return i == len(value)
+}
+
+// hasPrefixFoldASCII is strings.HasPrefix with ASCII-only folding, matching
+// nginx's ~* flag for the ASCII encoding tokens.
+func hasPrefixFoldASCII(s, prefix string) bool {
+	if len(s) < len(prefix) {
+		return false
+	}
+	for i := 0; i < len(prefix); i++ {
+		a, b := s[i], prefix[i]
+		if a == b {
+			continue
+		}
+		if a|0x20 != b|0x20 || a|0x20 < 'a' || a|0x20 > 'z' {
+			return false
+		}
+	}
+	return true
+}
+
+// isNginxSpace matches PCRE's \s. HTTP header values cannot contain most of
+// these bytes, but the parser is also exercised directly by tests.
+func isNginxSpace(c byte) bool {
+	switch c {
+	case ' ', '\t', '\n', '\v', '\f', '\r':
+		return true
+	}
+	return false
+}
+
+func skipEncodingSpace(s string, i int) int {
+	for i < len(s) && isNginxSpace(s[i]) {
+		i++
+	}
+	return i
 }
 
 // withReadCacheEpoch 在任何**成功的写请求**后递增读缓存世代号（epoch++）：

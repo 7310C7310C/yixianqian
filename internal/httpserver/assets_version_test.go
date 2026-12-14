@@ -387,19 +387,85 @@ func TestStaticGzipVariant(t *testing.T) {
 }
 
 func TestAcceptsGzip(t *testing.T) {
-	for header, want := range map[string]bool{
-		"": false, "gzip": true, "gzip, deflate, br": true, "gzip;q=0": false, "deflate": false,
-		"GZIP": true, "gzip;q=0.0": false, "gzip; q=0.000": false, "gzip;q=0.5": true,
-		"br, gzip;q=0": false, "br;q=1, gzip;q=0.001": true,
-		// 与边缘 map 对齐：只认裸 gzip token（x-gzip 不算），
-		// 任一明确拒绝/非法 q 都归 identity（顺序无关）。
-		"x-gzip": false, "x-gzip;q=1": false, "gzipx": false,
-		"gzip;q=abc": false, "gzip;q=": false, "gzip;q=-1": false,
-		"gzip;q=1, gzip;q=0": false, "gzip;q=0, gzip;q=1": false,
-		"gzip;level=1": true, "gzip;q=1;level=1": true,
-	} {
-		if got := acceptsGzip(header); got != want {
-			t.Fatalf("acceptsGzip(%q)=%v want %v", header, got, want)
+	cases := []struct {
+		header string
+		want   bool
+	}{
+		// Bare token, case-insensitive, other encodings ignored.
+		{"", false},
+		{"gzip", true},
+		{"GZIP", true},
+		{" gzip ", true},
+		{"gzip, deflate, br", true},
+		{"BR, GZIP", true},
+		{"deflate", false},
+		{"x-gzip", false},
+		{"gzipx", false},
+		{"xgzip", false},
+		{"foo gzip", false},
+
+		// nginx accepts q values made only of digits/dots with a non-zero digit.
+		{"gzip;q=1", true},
+		{"gzip;q=0.5", true},
+		{"gzip;q=0.001", true},
+		{"gzip;q=0.00000001", true},
+		{"gzip;q=.5", true},
+		{"gzip;q=1.", true},
+		{"gzip;q=00.5", true},
+		{"gzip;q=0000.1", true},
+		{"gzip;q=0.5.5", true},
+		{"gzip;q=10", true},
+		{"gzip;q =0.5", true},
+		{"gzip ; q=1", true},
+
+		// Explicit refusals: zero quality or a q value starting outside [0-9.,].
+		{"gzip;q=0", false},
+		{"gzip;q=0.0", false},
+		{"gzip;q=0.000", false},
+		{"gzip;q=00.0", false},
+		{"gzip;q=0.", false},
+		{"gzip;q=.0", false},
+		{"gzip;q=000", false},
+		{"gzip;q=0.00000000", false},
+		{"gzip;q=+1", false},
+		{"gzip;q=-1", false},
+		{"gzip;q=1e3", false},
+		{"gzip;q=NaN", false},
+		{"gzip;q=0x1", false},
+		{"gzip;q=abc", false},
+		{"gzip;q=", false},
+		{"gzip;q", false},
+		{"gzip;q==1", false},
+		// The map's [^0-9.,] branch can consume the space after "=", so a
+		// leading space in the q value refuses (PCRE backtracking quirk).
+		{"gzip;q= 0.5", false},
+
+		// Anything after q besides whitespace does not match the map.
+		{"gzip;level=1", false},
+		{"gzip;foo=bar", false},
+		{"gzip;q=1;level=1", false},
+		{"gzip;q=1;q=0", false},
+		{"gzip;q=0;q=1", false},
+
+		// Multiple tokens: one explicit refusal wins over an accepting token.
+		{"br, gzip;q=0", false},
+		{"gzip;q=1, gzip;q=0", false},
+		{"gzip;q=0, gzip;q=1", false},
+		{"br;q=1, gzip;q=0.001", true},
+
+		// nginx keeps the first matching map entry, so a token that matches
+		// neither the refusal nor the accept rule is ignored instead of
+		// vetoing another accepting token.
+		{"gzip;level=1, gzip", true},
+		{"gzip;q=1e3, gzip", true},
+		{"gzip;q=00.0, gzip", true},
+		{"gzip;q=0;level=1, gzip", true},
+		// A q value starting outside [0-9.,] does match the refusal entry.
+		{"gzip;q=abc, gzip", false},
+	}
+	for _, tc := range cases {
+		if got := acceptsGzip(tc.header); got != tc.want {
+			t.Fatalf("acceptsGzip(%q)=%v want %v", tc.header, got, tc.want)
 		}
 	}
 }

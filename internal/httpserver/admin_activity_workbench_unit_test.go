@@ -118,7 +118,6 @@ func TestAdminActivityNavMapping(t *testing.T) {
 		t.Fatalf("canonicalNav(matching) = %q", got)
 	}
 	cases := map[string]string{
-		"admin_activities":        "activities",
 		"admin_activity_edit":     "activities",
 		"admin_activity_detail":   "activities",
 		"admin_matching":          "matching",
@@ -220,6 +219,11 @@ func TestAdminActivityTemplatesRender(t *testing.T) {
 	tpl, err := LoadTemplates()
 	if err != nil {
 		t.Fatalf("load templates: %v", err)
+	}
+	// The SSR list body is gone: /admin/activities always 303s to the native
+	// console, so the page template must not come back.
+	if tpl.HasPage("admin_activities") {
+		t.Fatal("admin_activities page template is unreachable and must not exist")
 	}
 	legacy := "U-0006"
 	user := &db.User{ID: 1, LegacyUserID: &legacy, Name: "管理员", Phone: "13800000006"}
@@ -347,23 +351,5 @@ func TestAdminActivityTemplatesRender(t *testing.T) {
 	}
 	if strings.Contains(emptyHTML, `<option value="报名中" selected>`) {
 		t.Fatalf("empty status silently defaulted to 报名中")
-	}
-
-	buf.Reset()
-	if err := tpl.Render(&buf, "admin_activities", PageData{
-		Title: "活动管理", User: user, CSRFToken: "csrf-value",
-		Data:      adminActivitiesPageData{Activities: []adminActivityRow{{Activity: activity, SignupCount: 1, CheckedInCount: 1}}},
-		ActiveNav: "activities", ActiveSubnav: "list",
-	}); err != nil {
-		t.Fatalf("render list: %v", err)
-	}
-	listHTML := buf.String()
-	for _, want := range []string{
-		"活动列表", "新建活动", "工作台", "/admin/activities/5/poster?size=thumb",
-		"已签到 1", "分组",
-	} {
-		if !strings.Contains(listHTML, want) {
-			t.Fatalf("list template missing %q", want)
-		}
 	}
 }

@@ -105,7 +105,7 @@ func navForPage(page string) string {
 		return "admin"
 	case "admin_users", "admin_user_detail":
 		return "users"
-	case "admin_activities", "admin_activity_edit", "admin_activity_detail":
+	case "admin_activity_edit", "admin_activity_detail":
 		return "activities"
 	case "admin_matching", "admin_matching_group", "admin_matching_onetoone":
 		return "matching"

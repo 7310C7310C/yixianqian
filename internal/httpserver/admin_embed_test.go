@@ -22,7 +22,8 @@ func TestAdminHTMLRedirectsTopLevelDocument(t *testing.T) {
 	}{
 		{http.MethodGet, "/admin"},
 		{http.MethodGet, "/admin/users?status=pending"},
-		{http.MethodGet, "/admin?embed=1"}, // document 优先于 embed=1，顶层一律回 SPA
+		{http.MethodGet, "/admin/activities"}, // 活动列表同样先回 SPA，不进 handler
+		{http.MethodGet, "/admin?embed=1"},    // document 优先于 embed=1，顶层一律回 SPA
 		{http.MethodPost, "/admin/users/1/approve"},
 	}
 	for _, tc := range documentCases {
@@ -50,20 +51,38 @@ func TestAdminHTMLRedirectsTopLevelDocument(t *testing.T) {
 
 // 管理台 iframe 打开 /admin/activities 时不再渲染 SSR 列表，303 到 v1 原版活动管理；
 // 顶层 document 仍由 adminHTML 包装层 303 到 /?admin=1（现有测试覆盖）。
-func TestAdminActivitiesIframeRedirectsToNativeConsole(t *testing.T) {
+// iframe 之外的无 header 请求（CLI/测试）拿到同一个 303：SSR 列表已不可达。
+func TestAdminActivitiesAlwaysRedirectsToNativeConsole(t *testing.T) {
 	app := &App{}
-	req := httptest.NewRequest(http.MethodGet, "/admin/activities", nil)
-	req.Header.Set("Sec-Fetch-Dest", "iframe")
-	rec := httptest.NewRecorder()
-	app.handleAdminActivitiesPage(rec, req, adminAccess{})
-	if rec.Code != http.StatusSeeOther {
-		t.Fatalf("status = %d, want 303", rec.Code)
+	cases := []struct {
+		name string
+		dest string
+	}{
+		{"iframe", "iframe"},
+		{"fetch", "empty"},
+		{"no header (tests/api)", ""},
 	}
-	if loc := rec.Header().Get("Location"); loc != "/app?native_admin=1&p=group_admin" {
-		t.Fatalf("location = %q", loc)
-	}
-	if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
-		t.Fatalf("cache-control = %q, want no-store", cc)
+	for _, tc := range cases {
+		req := httptest.NewRequest(http.MethodGet, "/admin/activities?notice=ignored", nil)
+		if tc.dest != "" {
+			req.Header.Set("Sec-Fetch-Dest", tc.dest)
+		}
+		rec := httptest.NewRecorder()
+		// &App{} has no DB or renderer: reaching any SSR/list path would panic.
+		app.handleAdminActivitiesPage(rec, req, adminAccess{})
+		if rec.Code != http.StatusSeeOther {
+			t.Fatalf("%s: status = %d, want 303", tc.name, rec.Code)
+		}
+		if loc := rec.Header().Get("Location"); loc != "/app?native_admin=1&p=group_admin" {
+			t.Fatalf("%s: location = %q", tc.name, loc)
+		}
+		if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
+			t.Fatalf("%s: cache-control = %q, want no-store", tc.name, cc)
+		}
+		if body := rec.Body.String(); strings.Contains(body, `class="admin-`) ||
+			strings.Contains(body, "活动列表") {
+			t.Fatalf("%s: redirect body still renders the SSR list: %q", tc.name, body)
+		}
 	}
 }
 

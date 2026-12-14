@@ -146,9 +146,12 @@ func TestAdminDashboardHidesForbiddenEntries(t *testing.T) {
 }
 
 func TestAdminSubpageTopbar(t *testing.T) {
-	html := renderAdminPage(t, "admin_activities", PageData{
+	html := renderAdminPage(t, "admin_activity_edit", PageData{
 		Title: "活动管理", ActiveNav: "activities",
-		Data: adminActivitiesPageData{},
+		Data: adminActivityEditPageData{
+			Activity: &db.Activity{Status: "报名中"}, IsNew: true,
+			Statuses: adminActivityStatuses,
+		},
 	})
 	for _, want := range []string{
 		`class="admin-topbar"`, "活动管理", "返回总览", `href="/admin"`,
@@ -160,35 +163,6 @@ func TestAdminSubpageTopbar(t *testing.T) {
 	}
 	if strings.Contains(html, `class="admin-nav`) || strings.Contains(html, `class="subnav`) {
 		t.Fatal("subpage still renders the old flat nav")
-	}
-}
-
-func TestAdminActivitiesPageElements(t *testing.T) {
-	now := time.Now()
-	activity := db.Activity{
-		ID: 5, ActivityNo: "A-0005", Name: "模板测试活动", Status: "报名中",
-		Location: "市图书馆", MaxSignup: 20, CurrentSignup: 3,
-		SigninEnabled: true, SigninCode: "0123", GroupEnabled: true,
-		StartAt: &now,
-	}
-	html := renderAdminPage(t, "admin_activities", PageData{
-		Title: "活动管理", ActiveNav: "activities",
-		Data: adminActivitiesPageData{
-			Activities: []adminActivityRow{{Activity: activity, SignupCount: 3, CheckedInCount: 1}},
-			Summary:    adminActivitiesSummary{Total: 1, Open: 1, Signups: 3, CheckedIn: 1},
-		},
-	})
-	for _, want := range []string{
-		`class="admin-stats-inline"`, "活动总数", "有效报名", "已签到",
-		`data-adm-activity-search`, `data-adm-activity-filter="报名中"`,
-		`class="admin-activity-card"`, `data-adm-status="报名中"`,
-		"模板测试活动", "A-0005", "市图书馆",
-		"已签到 1", "工作台", "编辑", "新建活动",
-		`href="/admin/activities/5"`, `href="/admin/activities/5/edit"`,
-	} {
-		if !strings.Contains(html, want) {
-			t.Fatalf("activity list missing %q", want)
-		}
 	}
 }
 

@@ -220,10 +220,6 @@ func TestIntegrationAdminActivityFormValidation(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `href="#broadcast"`) {
 		t.Fatalf("workbench broadcast entry missing: status=%d", resp.StatusCode)
 	}
-	resp = client.get("/admin/activities")
-	if body = readBody(t, resp); !strings.Contains(body, fmt.Sprintf("/admin/activities/%d#broadcast", activityID)) {
-		t.Fatalf("activity list broadcast entry missing: status=%d", resp.StatusCode)
-	}
 }
 
 // TestIntegrationAdminErrorPages covers ADM-04/05: admin paths must render the
