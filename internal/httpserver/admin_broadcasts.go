@@ -29,6 +29,7 @@ type adminBroadcastPageData struct {
 	Broadcasts []adminBroadcastView
 	FormTitle  string
 	FormBody   string
+	MediaMaxMB int
 }
 
 func (a *App) handleAdminBroadcastsPage(w http.ResponseWriter, r *http.Request, access adminAccess) {
@@ -64,14 +65,13 @@ func (a *App) renderAdminBroadcasts(w http.ResponseWriter, r *http.Request, acce
 	}
 	user := access.User
 	a.render(w, r, status, "admin_broadcast", PageData{
-		Title:      "全员消息",
-		User:       &user,
-		Error:      message,
-		Notice:     notice,
-		Data:       adminBroadcastPageData{Broadcasts: views, FormTitle: formTitle, FormBody: formBody},
-		PageCSS:    "admin.css",
-		ActiveNav:  "admin-broadcasts",
-		MediaMaxMB: mediaMaxMB,
+		Title:     "全员消息",
+		User:      &user,
+		Error:     message,
+		Notice:    notice,
+		Data:      adminBroadcastPageData{Broadcasts: views, FormTitle: formTitle, FormBody: formBody, MediaMaxMB: mediaMaxMB},
+		PageCSS:   "admin.css",
+		ActiveNav: "admin-broadcasts",
 	})
 }
 

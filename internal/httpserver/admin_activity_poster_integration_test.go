@@ -572,8 +572,9 @@ func TestAdminActivityEditTemplatePosterForm(t *testing.T) {
 		Title: "活动编辑", User: user, CSRFToken: "csrf-value",
 		Data: adminActivityEditPageData{
 			Activity: &activity, Statuses: adminActivityStatuses, PosterName: "活动海报.png",
+			MediaMaxMB: 10,
 		},
-		ActiveNav: "activities", MediaMaxMB: 10,
+		ActiveNav: "activities",
 	}); err != nil {
 		t.Fatalf("render edit: %v", err)
 	}
@@ -592,9 +593,9 @@ func TestAdminActivityEditTemplatePosterForm(t *testing.T) {
 		Title: "活动编辑", User: user, CSRFToken: "csrf-value",
 		Data: adminActivityEditPageData{
 			Activity: &db.Activity{Status: db.ActivityStatusOpen}, IsNew: true,
-			Statuses: adminActivityStatuses,
+			Statuses: adminActivityStatuses, MediaMaxMB: 10,
 		},
-		ActiveNav: "activities", MediaMaxMB: 10,
+		ActiveNav: "activities",
 	}); err != nil {
 		t.Fatalf("render new: %v", err)
 	}

@@ -34,6 +34,7 @@ type adminActivityEditPageData struct {
 	// PosterName is the sanitized original filename of the current poster.
 	// The template never receives the object key.
 	PosterName string
+	MediaMaxMB int
 }
 
 type adminActivityBroadcastForm struct {
@@ -84,6 +85,7 @@ type adminActivityDetailPageData struct {
 	BroadcastPreviewCount     int
 	BroadcastNotice           string
 	BroadcastError            string
+	MediaMaxMB                int
 }
 
 const (
@@ -158,6 +160,7 @@ func (a *App) renderAdminActivityEditStatus(w http.ResponseWriter, r *http.Reque
 	if mediaMaxMB < 1 {
 		mediaMaxMB = 1
 	}
+	data.MediaMaxMB = mediaMaxMB
 	title := "活动编辑"
 	if data.IsNew {
 		title = "新建活动"
@@ -165,7 +168,6 @@ func (a *App) renderAdminActivityEditStatus(w http.ResponseWriter, r *http.Reque
 	a.render(w, r, status, "admin_activity_edit", PageData{
 		Title: title, User: &access.User, Data: data,
 		PageCSS: "admin.css", ActiveNav: "activities",
-		MediaMaxMB: mediaMaxMB,
 	})
 }
 
@@ -722,10 +724,11 @@ func (a *App) renderAdminActivityDetail(w http.ResponseWriter, r *http.Request, 
 	if mediaMaxMB < 1 {
 		mediaMaxMB = 1
 	}
+	data.MediaMaxMB = mediaMaxMB
 	a.render(w, r, status, "admin_activity_detail", PageData{
 		Title: "活动工作台", User: &access.User, Data: data,
 		Notice:  notice,
-		PageCSS: "admin.css", ActiveNav: "activities", MediaMaxMB: mediaMaxMB,
+		PageCSS: "admin.css", ActiveNav: "activities",
 	})
 }
 

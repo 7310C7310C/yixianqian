@@ -53,10 +53,10 @@
     <div class="home-login-error" data-login-error-box role="alert" hidden></div>
     <form method="post" action="/login" class="stack" data-login-form>
       <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-      <input type="hidden" name="next" value="{{.Next}}">
+      <input type="hidden" name="next" value="{{.Data.Next}}">
       <label for="home_login_phone" data-home-text="login.phoneLabel"></label>
       <input id="home_login_phone" name="phone" type="tel" inputmode="tel" autocomplete="username"
-             value="{{.Phone}}" required>
+             value="{{.Data.Phone}}" required>
       <label for="home_login_password" data-home-text="login.passwordLabel"></label>
       <input id="home_login_password" name="password" type="password" autocomplete="current-password" required>
       <button type="submit" class="button primary block" data-home-text="login.submit"></button>

@@ -13,6 +13,13 @@ const publicFeishuAppURL = "https://applink.feishu.cn/T996FhMkTERp"
 // re-renders so the two paths cannot drift.
 const publicHomeTitle = "一线牵 · 祝你早日找到另一半"
 
+// homePageData backs the public landing page login dialog. Phone is echoed
+// only when it is ASCII digits/punctuation so the scan-safe page stays Han-free.
+type homePageData struct {
+	Next  string
+	Phone string
+}
+
 // handleHome serves the public landing page to anonymous visitors and the v1
 // Vue SPA to signed-in users. The landing page stays free of account data; the
 // SPA remains the only logged-in experience. The old standalone /login page was
@@ -32,17 +39,22 @@ func (a *App) handleHome(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		a.trackPublicEvent(r, "page_view", "home")
 	}
+	page := homePageData{}
+	loginOpen := q.Get("login") == "1" || q.Get("logged_out") != "" || q.Get("activated") != "" ||
+		q.Get("error") != ""
+	if loginOpen {
+		page.Next = homeNext(q.Get("next"))
+	}
 	data := PageData{
 		Title:         publicHomeTitle,
 		PageCSS:       "register.css",
 		PublicLanding: true,
+		Data:          page,
 	}
-	if q.Get("login") == "1" || q.Get("logged_out") != "" || q.Get("activated") != "" ||
-		q.Get("error") != "" {
+	if loginOpen {
 		data.LoginOpen = true
 		data.LoginNotice = homeLoginNotice(q)
 		data.LoginError = homeLoginError(q.Get("error"))
-		data.Next = homeNext(q.Get("next"))
 	}
 	a.render(w, r, http.StatusOK, "home", data)
 }

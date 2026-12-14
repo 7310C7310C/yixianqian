@@ -3,11 +3,77 @@ package httpserver
 import (
 	"bytes"
 	"io/fs"
+	"reflect"
 	"strings"
 	"testing"
 
 	webassets "github.com/7310C7310C/yixianqian/web"
 )
+
+func TestPageDataHasNoPageSpecificRootFields(t *testing.T) {
+	typ := reflect.TypeOf(PageData{})
+	for _, name := range []string{"Next", "Token", "Phone", "MediaMaxMB"} {
+		if _, ok := typ.FieldByName(name); ok {
+			t.Fatalf("PageData still exposes page-specific field %q", name)
+		}
+	}
+	for _, name := range []string{"Next", "Phone"} {
+		if _, ok := reflect.TypeOf(homePageData{}).FieldByName(name); !ok {
+			t.Fatalf("homePageData missing %q", name)
+		}
+	}
+	for _, name := range []string{"Token", "Phone"} {
+		if _, ok := reflect.TypeOf(activatePageData{}).FieldByName(name); !ok {
+			t.Fatalf("activatePageData missing %q", name)
+		}
+	}
+	if _, ok := reflect.TypeOf(adminActivityEditPageData{}).FieldByName("MediaMaxMB"); !ok {
+		t.Fatal("adminActivityEditPageData missing MediaMaxMB")
+	}
+	if _, ok := reflect.TypeOf(adminActivityDetailPageData{}).FieldByName("MediaMaxMB"); !ok {
+		t.Fatal("adminActivityDetailPageData missing MediaMaxMB")
+	}
+	if _, ok := reflect.TypeOf(adminBroadcastPageData{}).FieldByName("MediaMaxMB"); !ok {
+		t.Fatal("adminBroadcastPageData missing MediaMaxMB")
+	}
+}
+
+func TestHomeAndActivateRenderPageScopedFieldsViaData(t *testing.T) {
+	tpl, err := LoadTemplates()
+	if err != nil {
+		t.Fatalf("load templates: %v", err)
+	}
+	var home bytes.Buffer
+	if err := tpl.Render(&home, "home", PageData{
+		Title: publicLandingTitle, PublicLanding: true, LoginOpen: true,
+		Data: homePageData{Next: "/?admin=1", Phone: "138 0013 8000"},
+	}); err != nil {
+		t.Fatalf("render home: %v", err)
+	}
+	homeHTML := home.String()
+	for _, want := range []string{
+		`name="next" value="/?admin=1"`,
+		`name="phone" type="tel" inputmode="tel" autocomplete="username"
+             value="138 0013 8000"`,
+	} {
+		if !strings.Contains(homeHTML, want) {
+			t.Fatalf("home template missing %q", want)
+		}
+	}
+	var activate bytes.Buffer
+	if err := tpl.Render(&activate, "activate", PageData{
+		Title: "设定密码", ScanSafe: true, CopyPage: "activate",
+		Data: activatePageData{NameHTML: asciiEntityText("测试用户"), Token: "tok", Phone: "138****06"},
+	}); err != nil {
+		t.Fatalf("render activate: %v", err)
+	}
+	activateHTML := activate.String()
+	for _, want := range []string{`name="token" value="tok"`, "138****06"} {
+		if !strings.Contains(activateHTML, want) {
+			t.Fatalf("activate template missing %q", want)
+		}
+	}
+}
 
 func TestLoadTemplatesAndRenderPages(t *testing.T) {
 	tpl, err := LoadTemplates()
@@ -35,6 +101,7 @@ func TestLoadTemplatesAndRenderPages(t *testing.T) {
 				PageCSS:       "register.css",
 				FeishuURL:     publicFeishuAppURL,
 				PublicLanding: true,
+				Data:          homePageData{},
 			},
 			want: []string{
 				"<!doctype html>", `lang="zh-CN"`, "<title>" + publicLandingTitle + "</title>",
@@ -55,9 +122,13 @@ func TestLoadTemplatesAndRenderPages(t *testing.T) {
 			name: "activate",
 			page: "activate",
 			data: PageData{
-				Title: "设定密码", CSRFToken: "csrf-value", Token: "tok", Phone: "138****06",
+				Title: "设定密码", CSRFToken: "csrf-value",
 				ScanSafe: true, CopyPage: "activate",
-				Data: activatePageData{NameHTML: asciiEntityText("测试用户")},
+				Data: activatePageData{
+					NameHTML: asciiEntityText("测试用户"),
+					Token:    "tok",
+					Phone:    "138****06",
+				},
 			},
 			want: []string{
 				`name="token" value="tok"`, "138****06",
@@ -237,7 +308,8 @@ func TestTemplatesEscapeUserData(t *testing.T) {
 	var buf bytes.Buffer
 	phone := `<script>alert(1)</script>`
 	if err := tpl.Render(&buf, "home", PageData{
-		Title: publicLandingTitle, PublicLanding: true, LoginOpen: true, Phone: phone,
+		Title: publicLandingTitle, PublicLanding: true, LoginOpen: true,
+		Data: homePageData{Phone: phone},
 	}); err != nil {
 		t.Fatal(err)
 	}

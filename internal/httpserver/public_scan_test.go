@@ -79,9 +79,13 @@ func TestPublicScanPagesAreHanFree(t *testing.T) {
 			name: "activate",
 			page: "activate",
 			data: PageData{
-				Title: "设定密码", CSRFToken: "csrf", Token: "tok", Phone: "138****06",
+				Title: "设定密码", CSRFToken: "csrf",
 				ScanSafe: true, CopyPage: "activate",
-				Data: activatePageData{NameHTML: asciiEntityText("测试用户")},
+				Data: activatePageData{
+					NameHTML: asciiEntityText("测试用户"),
+					Token:    "tok",
+					Phone:    "138****06",
+				},
 			},
 		},
 		{

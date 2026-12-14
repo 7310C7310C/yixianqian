@@ -15,24 +15,13 @@ import (
 	webassets "github.com/7310C7310C/yixianqian/web"
 )
 
-// MediaView is the minimal media representation exposed to templates.
-type MediaView struct {
-	ID     string
-	Width  int
-	Height int
-}
-
 // PageData is the common template payload. Handlers fill only what they need.
 type PageData struct {
-	Title      string
-	User       *db.User
-	CSRFToken  string
-	Error      string
-	Notice     string
-	Next       string
-	Token      string
-	Phone      string
-	MediaMaxMB int
+	Title     string
+	User      *db.User
+	CSRFToken string
+	Error     string
+	Notice    string
 	// Data is an optional page-specific payload. Feature modules should use
 	// this instead of growing PageData for every page, which keeps parallel
 	// work from conflicting in this shared file.

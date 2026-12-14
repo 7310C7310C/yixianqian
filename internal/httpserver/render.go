@@ -1,24 +1,9 @@
 package httpserver
 
 import (
-	"context"
 	"net/http"
 	"strings"
 )
-
-// adminAccessContextKey carries the authenticated admin's permissions to the
-// renderer so shared navigation can hide entries the role cannot use. A
-// package-private struct key avoids collisions with middleware context values.
-type adminAccessContextKey struct{}
-
-func withAdminAccess(ctx context.Context, access adminAccess) context.Context {
-	return context.WithValue(ctx, adminAccessContextKey{}, access)
-}
-
-func adminAccessFromContext(ctx context.Context) (adminAccess, bool) {
-	access, ok := ctx.Value(adminAccessContextKey{}).(adminAccess)
-	return access, ok
-}
 
 // render writes a complete HTML page. Output is buffered first; template
 // failures become a plain 500 without leaking internals.

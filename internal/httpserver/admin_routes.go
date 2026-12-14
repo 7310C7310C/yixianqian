@@ -152,7 +152,7 @@ func (a *App) adminHTMLRoute(permission string, allowDocument bool, next func(ht
 			a.renderError(w, r, http.StatusForbidden, "权限不足", "你没有执行此操作的权限。")
 			return
 		}
-		next(w, r.WithContext(withAdminAccess(r.Context(), access)), access)
+		next(w, r, access)
 	}
 }
 

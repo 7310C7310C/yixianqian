@@ -57,8 +57,7 @@ func (a *App) renderLogin(w http.ResponseWriter, r *http.Request, status int, co
 		PublicLanding: true,
 		LoginOpen:     true,
 		LoginError:    code,
-		Phone:         safePhoneEcho(phone),
-		Next:          homeNext(next),
+		Data:          homePageData{Phone: safePhoneEcho(phone), Next: homeNext(next)},
 	})
 }
 
@@ -323,12 +322,14 @@ func (a *App) renderActivate(w http.ResponseWriter, r *http.Request, status int,
 	}
 	a.render(w, r, status, "activate", PageData{
 		Title:    "设定密码",
-		Token:    token,
-		Phone:    auth.MaskPhone(at.Phone),
 		Error:    message,
 		ScanSafe: true,
 		CopyPage: "activate",
-		Data:     activatePageData{NameHTML: asciiEntityText(at.Name)},
+		Data: activatePageData{
+			NameHTML: asciiEntityText(at.Name),
+			Token:    token,
+			Phone:    auth.MaskPhone(at.Phone),
+		},
 	})
 }
 
@@ -384,6 +385,8 @@ func (a *App) renderPublicError(w http.ResponseWriter, r *http.Request, status i
 // name to the token holder.
 type activatePageData struct {
 	NameHTML template.HTML
+	Token    string
+	Phone    string
 }
 
 func (a *App) handleActivate(w http.ResponseWriter, r *http.Request) {

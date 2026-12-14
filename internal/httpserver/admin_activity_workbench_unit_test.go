@@ -258,11 +258,12 @@ func TestAdminActivityTemplatesRender(t *testing.T) {
 		BroadcastPreview:      true,
 		BroadcastPreviewToken: "signed-preview-token",
 		BroadcastPreviewCount: 2,
+		MediaMaxMB:            10,
 	}
 	var buf bytes.Buffer
 	if err := tpl.Render(&buf, "admin_activity_detail", PageData{
 		Title: "活动工作台", User: user, CSRFToken: "csrf-value", Data: detail,
-		ActiveNav: "activities", MediaMaxMB: 10,
+		ActiveNav: "activities",
 	}); err != nil {
 		t.Fatalf("render detail: %v", err)
 	}
@@ -300,7 +301,7 @@ func TestAdminActivityTemplatesRender(t *testing.T) {
 	buf.Reset()
 	if err := tpl.Render(&buf, "admin_activity_detail", PageData{
 		Title: "活动工作台", User: user, CSRFToken: "csrf-value", Data: unknownDetail,
-		ActiveNav: "activities", MediaMaxMB: 10,
+		ActiveNav: "activities",
 	}); err != nil {
 		t.Fatalf("render unknown status: %v", err)
 	}

@@ -196,8 +196,8 @@ func TestAdminWorkbenchTabPanels(t *testing.T) {
 			AudienceTotal:         2,
 			SignupAudienceCount:   1,
 			ObserverAudienceCount: 1,
+			MediaMaxMB:            10,
 		},
-		MediaMaxMB: 10,
 	})
 	for _, want := range []string{
 		`data-adm-tabs`, `data-adm-tab="roster"`, `data-adm-tab="signin"`,
@@ -220,10 +220,10 @@ func TestAdminWorkbenchTabPanels(t *testing.T) {
 
 func TestAdminEditFormGroupedSections(t *testing.T) {
 	html := renderAdminPage(t, "admin_activity_edit", PageData{
-		Title: "活动编辑", ActiveNav: "activities", MediaMaxMB: 10,
+		Title: "活动编辑", ActiveNav: "activities",
 		Data: adminActivityEditPageData{
 			Activity: &db.Activity{Status: "报名中"}, IsNew: true,
-			Statuses: adminActivityStatuses,
+			Statuses: adminActivityStatuses, MediaMaxMB: 10,
 		},
 	})
 	for _, want := range []string{

@@ -34,7 +34,7 @@
       <label class="admin-field-label" for="broadcast_image">配图</label>
       <input id="broadcast_image" name="image" type="file"
              accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/tiff,image/heic,image/heif,.heic,.heif">
-      <p class="admin-field-hint">可留空。支持常见图片格式，上传后统一转 JPEG；单张不超过 {{.MediaMaxMB}}MB。</p>
+      <p class="admin-field-hint">可留空。支持常见图片格式，上传后统一转 JPEG；单张不超过 {{.Data.MediaMaxMB}}MB。</p>
     </div>
     <label class="admin-check">
       <input type="checkbox" name="confirm" value="1" required>
