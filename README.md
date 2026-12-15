@@ -1,63 +1,37 @@
-# 一线牵 v2
+# 一线牵
 
 <!-- doc-meta
 owner: maintainer
 status: current
-last_verified: 2026-12-14
+last_verified: 2026-12-15
 sources:
   - go.mod
 -->
 
-一线牵是面向教会单身青年的独立网页交友平台，替代 v1 的「飞书机器人 + 飞书 H5」。用户不需要飞书账号，使用手机号与密码登录；资料与业务数据存 PostgreSQL，照片存私有 R2。用户端复用 v1 的 Vue 3 + Vant SPA；Go 提供 `/legacy/api/*` 适配层与媒体代理；管理台以 iframe 内服务端渲染（SSR）为主，活动管理复用 v1 原生 SPA，只经用户 SPA 的同源 iframe 使用。
+面向教会单身青年的网页交友平台。用户使用手机号与密码登录；资料与业务数据存 PostgreSQL，照片存私有对象存储。
 
-## 架构
+## 技术栈
 
-```text
-浏览器
-  │ HTTPS
-  ▼
-server2（香港）—— 唯一公开入口，TLS relay
-  │ HTTPS（回源）
-  ▼
-server1（洛杉矶）—— nginx + Go app（127.0.0.1:8093）
-  ├── PostgreSQL 16
-  └── Cloudflare R2（私有桶，仅 app 代理读取）
-```
+- 后端：Go 模块化单体
+- 数据库：PostgreSQL
+- 用户端：Vue 3 + Vant SPA
+- 管理台：Go 服务端渲染，经用户端同源 iframe 使用；活动管理复用原生 SPA
 
-- 后端是 Go 1.25 模块化单体；PostgreSQL 是唯一权威数据源；静态资源构建时生成 Brotli 预压缩（工具依赖 andybalholm/brotli）。
-- R2 只存媒体，桶不公开；浏览器只拿应用路径 `/media/{id}`。
-- 用户端复用 v1 SPA；Go 提供旧形状兼容 API、session 与媒体代理。
-- 管理台以 Go `html/template` SSR 为主（活动管理在 iframe 内 303 到原生 SPA）；浏览器顶层 `/admin` 一律 303 到 `/?admin=1`，由 SPA 自动打开同源 iframe overlay。受权媒体串流是显式例外。
-- 不引入 Redis、消息队列、微服务或 Kubernetes；当前正确性不依赖缓存。
-- v1 仍在 `app.nantou.love`；v2 生产切换必须另行走查与回滚方案。
+## 快速开始
 
-## 本地开发
-
-前置：Go 1.25、PostgreSQL 16、Python 3；媒体需要一个 R2 或 S3 兼容 bucket（不配置则上传/读取会失败）。
+前置：Go、PostgreSQL、Python 3；照片存储需配置 S3 兼容的私有 bucket。
 
 ```sh
 cp .env.example .env
-# 至少改 DATABASE_URL、SESSION_SECRET、R2_*；本机 HTTP 设 SESSION_COOKIE_SECURE=false
+# 填写 DATABASE_URL、SESSION_SECRET、对象存储等必要配置
 set -a; . ./.env; set +a
 make run
 ```
 
-- `.env.example` 是配置项的权威清单，不在 README 复制整张表。
-- 测试账号：`make seed`；输出一次性启用 URL。
-- 日常：每个 edit 后 `make fast`；每个 commit 前 `make ci`；push 前 `make prepush`。
-- 本地集成测试需要 `TEST_DATABASE_URL`，`internal/db` 与 `internal/httpserver` 共用测试库，必须串行（`-p 1`）；CI 用独立测试库并行分片：
+- 配置项清单：`.env.example`
+- 测试账号：`make seed`
+- 日常检查：`make fast`、`make ci`、`make prepush`
 
-```sh
-TEST_DATABASE_URL='postgres://yixianqian:yixianqian@localhost:5432/yixianqian_test?sslmode=disable' make test-integration
-```
+## 文档
 
-## 文档地图
-
-唯一入口是 `AGENTS.md`；文档清单、owner 与「变更 → 文档」映射只维护在那里。README 只保留稳定概览。
-
-## 维护规则
-
-- 本文件只写半年内不常变的稳定事实；功能完成度、P0 与缺口只放 `docs/STATUS.md`；运行版本用 `make status` 查，不写进文档。
-- 路由、env、migration、Makefile target、目录结构以 code/config/Makefile 为准；需要索引时看 `docs/reference/REFERENCE.md`。
-- 历史与逐批证据看 `git log` 和 commit message，不写进 README/STATUS/runbook。
-- 验收记录只放 `docs/STATUS.md`（仅 PM 明确点名的功能）；`docs/PRODUCT.md` §4 是历史参考清单；不要把「已实现」写成「已验收」。
+规则与流程见 `AGENTS.md`，当前状态见 `docs/STATUS.md`，产品定义见 `docs/PRODUCT.md`，技术决策见 `docs/DECISIONS.md`。
