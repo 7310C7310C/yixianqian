@@ -8,7 +8,7 @@ sources:
   - go.mod
 -->
 
-一线牵是面向教会单身青年的独立网页交友平台，替代 v1 的「飞书机器人 + 飞书 H5」。用户不需要飞书账号，使用手机号与密码登录；资料与业务数据存 PostgreSQL，照片存私有 R2。用户端复用 v1 的 Vue 3 + Vant SPA；Go 提供 `/legacy/api/*` 适配层与媒体代理；管理台使用服务端渲染（SSR），只经用户 SPA 的同源 iframe 使用。
+一线牵是面向教会单身青年的独立网页交友平台，替代 v1 的「飞书机器人 + 飞书 H5」。用户不需要飞书账号，使用手机号与密码登录；资料与业务数据存 PostgreSQL，照片存私有 R2。用户端复用 v1 的 Vue 3 + Vant SPA；Go 提供 `/legacy/api/*` 适配层与媒体代理；管理台以 iframe 内服务端渲染（SSR）为主，活动管理复用 v1 原生 SPA，只经用户 SPA 的同源 iframe 使用。
 
 ## 架构
 
@@ -27,7 +27,7 @@ server1（洛杉矶）—— nginx + Go app（127.0.0.1:8093）
 - 后端是 Go 1.25 模块化单体；PostgreSQL 是唯一权威数据源；静态资源构建时生成 Brotli 预压缩（工具依赖 andybalholm/brotli）。
 - R2 只存媒体，桶不公开；浏览器只拿应用路径 `/media/{id}`。
 - 用户端复用 v1 SPA；Go 提供旧形状兼容 API、session 与媒体代理。
-- 管理台是 Go `html/template` SSR；浏览器顶层 `/admin` 一律 303 到 `/?admin=1`，由 SPA 自动打开同源 iframe overlay。受权媒体串流是显式例外。
+- 管理台以 Go `html/template` SSR 为主（活动管理在 iframe 内 303 到原生 SPA）；浏览器顶层 `/admin` 一律 303 到 `/?admin=1`，由 SPA 自动打开同源 iframe overlay。受权媒体串流是显式例外。
 - 不引入 Redis、消息队列、微服务或 Kubernetes；当前正确性不依赖缓存。
 - v1 仍在 `app.nantou.love`；v2 生产切换必须另行走查与回滚方案。
 
@@ -60,4 +60,4 @@ TEST_DATABASE_URL='postgres://yixianqian:yixianqian@localhost:5432/yixianqian_te
 - 本文件只写半年内不常变的稳定事实；功能完成度、P0 与缺口只放 `docs/STATUS.md`；运行版本用 `make status` 查，不写进文档。
 - 路由、env、migration、Makefile target、目录结构以 code/config/Makefile 为准；需要索引时看 `docs/reference/REFERENCE.md`。
 - 历史与逐批证据看 `git log` 和 commit message，不写进 README/STATUS/runbook。
-- 验收目标只放 `docs/PRODUCT.md`；不要把「已实现」写成「已验收」。
+- 验收记录只放 `docs/STATUS.md`（仅 PM 明确点名的功能）；`docs/PRODUCT.md` §4 是历史参考清单；不要把「已实现」写成「已验收」。

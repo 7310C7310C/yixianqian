@@ -12,7 +12,7 @@ sources:
 -->
 
 > **本文件是项目规则的唯一入口。** 开工先读本文件；当前状态看 `docs/STATUS.md`；
-> 产品范围与验收看 `docs/PRODUCT.md`；现行决策看 `docs/DECISIONS.md`；
+> 产品定义/硬约束看 `docs/PRODUCT.md`（§4 旧清单仅历史参考）；PM 点名待验收/已验收与当前状态看 `docs/STATUS.md`；现行决策看 `docs/DECISIONS.md`；
 > 部署/回滚看 `docs/runbooks/staging.md`。机械事实（路由、env、migration、Makefile target）
 > 以 code/config/Makefile 为准，需要索引时看 `docs/reference/REFERENCE.md`。
 
@@ -25,6 +25,7 @@ sources:
 - **本文件只收跨功能红线**；单功能行为/UI 细节写 `docs/DECISIONS.md` 或测试，不写这里。
 - `STATUS` 与 `runbook` 只写当前状态；历史批次、日期标题/行、旧快照一律不进 docs。
 - 不在 `STATUS` 写死运行版本/SHA/迁移/人数；需要时跑 `make status`，避免每次部署后补 docs-only commit。
+- 验收只记 PM 明确点名的功能（待验收/已验收）；不得从 PRODUCT §4 旧清单或实现状态自行推导待验收项。
 - 行数预算与「禁止历史标题」由 `tools/check_docs.py` 检查；预算在 `tools/docs_budget.json`，超限即 CI 红。
 
 ## 不可违反的硬约束
@@ -36,7 +37,7 @@ sources:
 - PostgreSQL 是唯一权威；R2 只存私有媒体，浏览器只经 `/media/{id}`；不新增 Redis/消息队列，正确性不依赖缓存。
 - 城市字段只接受 vendored 数据集值（注册/资料均必填）；所有上传统一转 JPEG（HEIC 先 ispe 预检再 heif-convert）。细节见 `docs/DECISIONS.md` §1.2、§2.4。
 - migration 只增不改；回滚 binary 不等于回滚 schema；生产大表索引另行走手工窗口。
-- staging 验证先于生产；生产切换、删数据、凭证/权限变更、验收勾选必须 PM 批准。
+- staging 验证先于生产；生产切换、删数据、凭证/权限变更、验收项增删与勾选必须 PM 批准。
 - 不 force-push、不重写已推送历史；commit message 用简体中文，并带 `Docs:` 或 `Docs-Impact: none（理由）`。
 - 改动 `web/static/**`（含生成物）必须重新运行 `go generate ./...` 生成内容哈希 `assetVersion`；不要手改 `internal/httpserver/asset_version_generated.go`，也不要再引入 admin CSS `@import` 版本耦合。CI 在 `generate` 之前跑 `go run ./tools/assetversion -check`。
 - 公开匿名页的扫描防护契约（除 `<title>` 外源码 0 汉字、引用 CSS/JS 0 汉字）不得回退；新增公开页先看 `docs/DECISIONS.md`。
@@ -47,7 +48,7 @@ sources:
 
 1. **改**：小改动在 `main`；较大改动用独立 worktree/分支，维护者本地合并后 push。
 2. **本地验证**：每个 edit 后 `make fast`；每个 commit 前 `make ci` 一次；push 前必跑 `make prepush`，且必须在**最后一次改动之后**跑。注意 `make ci` 不包含 `docs-check-stale`，只有 `make prepush` 包含；static/JS 改动后漏跑 prepush 会让 Docs workflow 红。`prepush`/`ci` 都先跑 `asset-version-check` 再 `generate` + `static-brotli-check`：生成文件过期必须先红，不能让 generate 静默修好。
-3. **commit**：简体中文；带 `Docs:` 或 `Docs-Impact: none（理由）`；改 `docs/PRODUCT.md` 必须带 `PM-Approved: <摘要>`。
+3. **commit**：简体中文；带 `Docs:` 或 `Docs-Impact: none（理由）`；改 `docs/PRODUCT.md` 必须带 `PM-Approved: <摘要>`；验收项仅在 PM 明确点名后写入 `docs/STATUS.md`。
 4. **push**：常规/高风险须在 push 前拿到独立 Reviewer 对本地 commit 的 PASS；低风险快速通道（纯文案/样式/排序/静态资源，不涉 auth/权限/数据/API/schema/支付）可自测 + smoke 后直接 push，并在 commit 说明范围与风险。
 5. **CI 绿**：最近一次**代码**提交的 `lint-build`/`unit`/`integration`（docs-only 不触发 CI）；`integration` 三库并行（`internal/db` + httpserver 按测试名奇偶分片）。`Docs` 每次 push 跑 stale：命中 `sources` 的文件必须在**同一提交**更新对应文档，trailer 不豁免；旧 commit 的 Docs 红不会因后续 docs-only 提交消失。
 6. **自动部署**：`yxq-autodeploy.timer` 每 60 秒检查 `origin/main`；CI + Docs 绿后构建/重启/health，失败自动回滚。部署前先跑 `bin/migrate`（`AUTO_MIGRATE=false`），迁移失败不切换。CI 的 `lint-build` 含 `govulncheck`（Go 1.25）；代码提交必须带 `Reviewed-By:` trailer；docs-only 豁免。部署只构建 `server`/`migrate`/`piirotate`；`seed`/`token`/`facebackfill`/`thumbwarm`/`regionfix`/`mediaorphan`/`marginsbackfill` 用 `make ops-build` 按需构建并 `install`。
@@ -77,8 +78,8 @@ sources:
 |---|---|---|
 | `AGENTS.md` | maintainer | 本文件；唯一项目级规则入口 |
 | `README.md` | maintainer | 稳定概览、架构、本地开发 |
-| `docs/PRODUCT.md` | pm | 使命、非目标、硬约束、验收清单 |
-| `docs/STATUS.md` | maintainer | 阶段、已实现 vs 已验收、P0/缺口；运行状态查 `make status` |
+| `docs/PRODUCT.md` | pm | 使命、非目标、硬约束；§4 为历史参考清单（非待验收） |
+| `docs/STATUS.md` | maintainer | 阶段、已实现、PM 点名待验收/已验收、P0/缺口；运行状态查 `make status` |
 | `docs/DECISIONS.md` | maintainer | 现行决策、理由、不要做什麼；历史看 git log |
 | `docs/runbooks/staging.md` | maintainer | staging 部署/回滚/smoke/人脸/腾讯/迁移附录 |
 | `docs/reference/REFERENCE.md` | maintainer | 自动生成机械索引；勿手改 |
@@ -93,7 +94,7 @@ sources:
 | 变更 | 需更新 |
 |---|---|
 | 路由/env/migration/Makefile target | 跑 `make docs-gen` 刷新 REFERENCE；语义变化才改对应文档 |
-| 产品范围/验收 | `docs/PRODUCT.md`（PM 批准 + commit 带 `PM-Approved:`）→ `docs/STATUS.md` |
+| 产品范围/硬约束 | `docs/PRODUCT.md`（PM 批准 + commit 带 `PM-Approved:`）；验收项仅在 PM 明确点名后写入 `docs/STATUS.md` |
 | 单功能行为/UI 细节 | `docs/DECISIONS.md` 或测试；不要写进本文件 |
 | 当前阶段/P0/缺口 | `docs/STATUS.md` |
 | 部署/证书/CI/运维 | `docs/runbooks/staging.md`、`AGENTS.md` |
