@@ -83,8 +83,8 @@ cp -f /opt/yixianqian-next/bin/server /opt/yixianqian-next/bin/server.prev
 go build -buildvcs=false -trimpath \
   -ldflags "-X github.com/7310C7310C/yixianqian/internal/platform.Version=staging-$SHA" \
   -o /opt/yixianqian-next/bin/server.next ./cmd/server
-make ops-build                  # seed/token/facebackfill/thumbwarm/regionfix → bin/
-install -m 755 bin/seed bin/token bin/facebackfill bin/thumbwarm bin/regionfix /opt/yixianqian-next/bin/
+make ops-build                  # seed/token/facebackfill/thumbwarm/regionfix/mediaorphan → bin/
+install -m 755 bin/seed bin/token bin/facebackfill bin/thumbwarm bin/regionfix bin/mediaorphan /opt/yixianqian-next/bin/
 chown yxq:yxq /opt/yixianqian-next/bin/*
 chmod 755 /opt/yixianqian-next/bin/*
 
@@ -97,7 +97,7 @@ curl -sS https://next.nantou.love/healthz
 - `-buildvcs=false`：源码归 `yxq`，root build 时避免 VCS ownership 失败。
 - `staging.env` 由 systemd `EnvironmentFile` 读取（root 600）；CLI 用 `staging.cli.env`（yxq 600）。会话默认不再显式覆盖：`SESSION_TTL` 默认 10 年、`ADMIN_SESSION_TTL=0`（关闭 8h 上限）；回滚旧 binary 时保持不设置这两行即可恢复 30d/8h 默认。
 - DB migration 由 server 启动时自动套用；migration 只增不改。
-- 运维 binary（seed/token/facebackfill/thumbwarm/regionfix）不随自动部署构建：需要时在源码目录跑 `make ops-build`，再把对应文件 `install` 到 `/opt/yixianqian-next/bin/`；`piirotate` 仍随部署构建（PII 轮换依赖）。
+- 运维 binary（seed/token/facebackfill/thumbwarm/regionfix/mediaorphan）不随自动部署构建：需要时在源码目录跑 `make ops-build`，再把对应文件 `install` 到 `/opt/yixianqian-next/bin/`；`piirotate` 仍随部署构建（PII 轮换依赖）。
 - 部署失败保留 `server.prev`；回滚见 §3。
 
 ## 3. 健康检查与回滚

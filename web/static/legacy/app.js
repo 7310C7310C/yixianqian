@@ -573,12 +573,6 @@ const yxqApp = createApp({
     const loginErrorMessage = ref('');
     const showPersonalGuide = ref(false);
     const loginTip = ref('');
-    // 预报名认领（微信/浏览器先填过表，现场补飞书身份）
-    const showClaim = ref(false);
-    const claimName = ref('');
-    const claimPhone = ref('');
-    const claiming = ref(false);
-    let claimEntryFlag = false;  // 机器人「认领」链接 ?claim=1：直接进入认领页（正式功能，生产保留）
     let adminEntryFlag = false;  // ?admin=1：loadHome 成功后自动开内嵌管理台
     // 账号状态门禁（待审核/审核不通过/已退出）：后端 /api/home 返回 403 时整屏提示
     const gateMessage = ref('');
@@ -1655,7 +1649,7 @@ const yxqApp = createApp({
       || (page.value === 'group_select' ? '志愿还没提交，离开后本次修改不会保存。' : '资料已修改，是否保存？'));
     // —— 未保存离开拦截（守卫注册表：页面级 leaveGuards + 浮层级 overlayGuards，共用同一弹窗与历史挂载）——
     // 每项约定：dirty() 判脏（与进页/进浮层 baseline 快照比对）；discard(cb) 放弃本次修改并归位快照、执行原离开；
-    // 弹窗恒为「放弃/继续编辑」两钮，不提供代保存/代发送：sent 型浮层（like/留言/反馈/举报/认领/兑换）离开动作不触发对外发送，
+    // 弹窗恒为「放弃/继续编辑」两钮，不提供代保存/代发送：sent 型浮层（like/留言/反馈/举报/兑换）离开动作不触发对外发送，
     // 页面级（资料编辑/志愿选择）也不提供保存快捷——保存/提交走页面自身的「保存 / 提交志愿」钮。
     // 卡片留言输入（cards 页）：切卡/切 tab/顶部与系统返回/应用筛选前拦截未发送草稿；
     // 页面级（leaveGuards.cards）与浮层级（switchCard 等）共用同一守卫项。
@@ -1734,12 +1728,6 @@ const yxqApp = createApp({
         busy: () => suggestionSubmitting.value,   // 提交执行中：关闭/返回 → 提示并停留（P16）
         body: '反馈内容还没提交，离开后内容不会保存。',
         discard: (cb) => { suggestionType.value = '功能建议'; suggestionText.value = ''; if(cb) cb(); else showSuggestionDialog.value = false; }
-      },
-      claim: {
-        dirty: () => !!(claimName.value.trim() || claimPhone.value.trim()),
-        busy: () => claiming.value,   // 认领执行中：返回 → 提示并停留（P16）
-        body: '认领信息还没提交，离开后需要重新填写。',
-        discard: (cb) => { claimName.value = ''; claimPhone.value = ''; if(cb) cb(); else backToLogin(); }
       },
       redeemPanel: {
         dirty: () => !!redeemItem.value && (!!redeemCondition.value.trim() || !!wishQuery.value.trim() || !!redeemTarget.value),
@@ -2518,113 +2506,10 @@ const yxqApp = createApp({
       }
     }
 
-    // 登录（app_id 由后端注入：生产/测试服各自不同）
-    const FEISHU_APP_ID = '__FEISHU_APP_ID__';
     // 当前前端版本（后端按 index.html mtime 注入），用于发现新版本后自动刷新
     const APP_VERSION = window.__YXQ_VERSION__ || 'legacy';
-    function isInFeishu() {
-      const ua = navigator.userAgent.toLowerCase();
-      return ua.includes('lark') || ua.includes('feishu');
-    }
-    // 飞书网页免登：静默获取预授权码（无需用户点授权）
-    // 硬超时兜底：飞书 JSSDK 在个别账号（如纯个人版、无团队身份）下可能既不回调
-    // success 也不回调 fail，若不兜底会一直停在“正在登录”，直到 WebView 整体超时报错。
-    function getFeishuSilentCode(timeoutMs) {
-      return new Promise((resolve) => {
-        let settled = false;
-        const done = (r) => { if (!settled) { settled = true; clearTimeout(timer); resolve(r); } };
-        const timer = setTimeout(() => done({code: null, error: '免登回调超时'}), timeoutMs || 8000);
-        let waited = 0;
-        const tryGetCode = () => {
-          const tt = window.tt || window.h5sdk;
-          if (!tt) {
-            if (waited < 3000) { waited += 200; setTimeout(tryGetCode, 200); return; }
-            done({code: null, error: 'JSSDK未加载'}); return;
-          }
-          // 优先用 requestAuthCode（兼容性最好），失败再试 requestAccess
-          if (typeof tt.requestAuthCode === 'function') {
-            tt.requestAuthCode({
-              appId: FEISHU_APP_ID,
-              success: (res) => done({code: (res && res.code) ? res.code : null, error: null}),
-              fail: (err) => {
-                if (typeof tt.requestAccess === 'function') {
-                  tt.requestAccess({
-                    appID: FEISHU_APP_ID,
-                    scopeList: [],
-                    success: (res2) => done({code: (res2 && res2.code) ? res2.code : null, error: null}),
-                    fail: (err2) => done({code: null, error: JSON.stringify(err2)})
-                  });
-                } else {
-                  done({code: null, error: JSON.stringify(err)});
-                }
-              }
-            });
-          } else if (typeof tt.requestAccess === 'function') {
-            tt.requestAccess({
-              appID: FEISHU_APP_ID,
-              scopeList: [],
-              success: (res) => done({code: (res && res.code) ? res.code : null, error: null}),
-              fail: (err) => done({code: null, error: JSON.stringify(err)})
-            });
-          } else {
-            done({code: null, error: '无可用免登API'});
-          }
-        };
-        tryGetCode();
-      });
-    }
-    // 预报名认领：重新取飞书 code，连同 手机号+姓名 提交后端合并到预填记录；返回 true=认领成功
-    async function submitClaim() {
-      const name = (claimName.value || '').trim();
-      const phone = (claimPhone.value || '').replace(/\D/g, '');
-      if (name.replace(/\s+/g, '').length < 2) { vant.showToast('请输入注册时填写的真实姓名'); return false; }
-      if (phone.length !== 11 || !phone.startsWith('1')) { vant.showToast('请输入正确的 11 位手机号'); return false; }
-      if (!isInFeishu()) { vant.showToast('请在飞书 App 里打开本页面后再认领'); return false; }
-      if (claiming.value) return false;
-      claiming.value = true;
-      try {
-        const silent = await getFeishuSilentCode(6000);
-        if (!silent || !silent.code) { vant.showToast('飞书登录凭证获取失败，请点「重新登录」再试'); return false; }
-        const data = await api('/api/auth/claim', {
-          method: 'POST',
-          body: JSON.stringify({ code: silent.code, phone: claimPhone.value, name: claimName.value })
-        });
-        user.value = data.user;
-        user.value.anon_left = data.user.anon_left || 0;
-        user.value.real_left = data.user.real_left || 0;
-        hist.replace({page: page.value}, window.location.pathname);
-        showClaim.value = false; loginError.value = false;
-        await loadHome();
-        restoreDeck();
-        if (data.auto_signed_up) { vant.showToast('认领成功，已为你报名活动 🎉'); }
-        else if (data.auto_signed_note) {
-          vant.showToast((data.claimed ? '认领成功' : '登录成功') + '；' + data.auto_signed_note);
-        }
-        else { vant.showToast(data.claimed ? '认领成功' : '登录成功'); }
-        return true;
-      } catch (e) {
-        vant.showToast(e.message || '认领失败，请重试');
-        return false;
-      } finally {
-        claiming.value = false;
-      }
-    }
-    function backToLogin() {
-      showClaim.value = false; claimName.value = ''; claimPhone.value = '';
-    }
-    // 认领面板「返回」：有未提交输入 → 先走通用离开拦截
-    function requestBackToLogin(){
-      if(guardOverlay('claim', () => backToLogin())) return;
-      backToLogin();
-    }
     async function doLogin() {
-      loggingIn.value = true; loginError.value = false; loginTip.value = ''; showPersonalGuide.value = false; showClaim.value = false;
-
-      // 机器人「认领」链接 ?claim=1：直接展示预报名认领面板，提交时才走飞书免登
-      if (claimEntryFlag) {
-        loggingIn.value = false; loginError.value = false; loginErrorMessage.value = ''; showClaim.value = true;
-        return;
-      }
+      loggingIn.value = true; loginError.value = false; loginTip.value = ''; showPersonalGuide.value = false;
 
       // 1. 已有会话（cookie 有效则直接进）
       try {
@@ -6487,11 +6372,6 @@ const yxqApp = createApp({
         isHandlingPopState=false;
         return;
       }
-      // 认领面板（登录页内嵌步骤）：未提交内容 → 拦截；否则返回登录面板
-      if(showClaim.value){
-        if(guardOverlay('claim', () => backToLogin())){ isHandlingPopState=false; pushHistory({overlay:'claim'}); return; }
-        backToLogin(); isHandlingPopState=false; return;
-      }
       // 管理台「输入活动编号确认」类弹层（清空分组结果/清空签到/清空一对一结果）：
       // 确认级输入，关闭=作废输入符合直觉 → 豁免，不做未保存拦截。
       if(gaConfirmShow.value){
@@ -6763,7 +6643,6 @@ const yxqApp = createApp({
     watch(showMultiPopup, (v)=>{ if(v && !isHandlingPopState) pushHistory({overlay:'multiPopup'}); else if(!v && !isHandlingPopState && hist.state && hist.state.overlay==='multiPopup'){ ignoreNextPop=true; hist.back(); } });
     watch(signupSheetShow, (v)=>{ if(v && !isHandlingPopState) pushHistory({overlay:'signupSheet'}); else if(!v && !isHandlingPopState && hist.state && hist.state.overlay==='signupSheet' && !(page.value==='user_detail' && userDetailFromSheet.value)){ ignoreNextPop=true; hist.back(); } });
     watch(showGsTray, (v)=>{ if(v && !isHandlingPopState) pushHistory({overlay:'gsTray'}); else if(!v && !isHandlingPopState && hist.state && hist.state.overlay==='gsTray'){ ignoreNextPop=true; hist.back(); } });
-    watch(showClaim, (v)=>{ if(v && !isHandlingPopState) pushHistory({overlay:'claim'}); else if(!v && !isHandlingPopState && hist.state && (hist.state.overlay==='claim' || hist.state.overlay==='unsavedConfirm')){ requestPopConsume(); } });
     watch(showUnsavedConfirm, (v)=>{ if(v && !isHandlingPopState) pushHistory({overlay:'unsavedConfirm'}); else if(!v && !isHandlingPopState && hist.state && hist.state.overlay==='unsavedConfirm'){ requestPopConsume(); } });
     // 活动引导弹窗：关闭动作（确认/点遮罩/返回键）统一记入本会话，保证「每个会话只弹一次」
     watch(showActivityPromo, (v)=>{
@@ -7571,8 +7450,6 @@ const yxqApp = createApp({
       // 入口深链：必须在下方 replaceState 清掉 hash 前留存（机器人「报名活动」按钮 → #/activities 直达活动页）
       const entryHash = window.location.hash;
       bootEntryHash = entryHash;
-      // 在下方 replaceState 清掉 query 前，捕获引导预览参数（仅测试环境）
-      try { claimEntryFlag = new URLSearchParams(location.search).get('claim') === '1'; } catch(e) { claimEntryFlag = false; }
       // ?admin=1：同样要在清 query 前捕获
       try { adminEntryFlag = new URLSearchParams(location.search).get('admin') === '1'; } catch(e) { adminEntryFlag = false; }
       try{ hist.replace({page: page.value}, navURL()); }catch(e){}
@@ -8823,7 +8700,6 @@ const yxqApp = createApp({
       onPageEnter,
       updateReady, applyUpdate, dismissUpdatePrompt, sessionExpiredOpen,
       bootLoading, bootError, retryBoot,
-      showClaim, claimName, claimPhone, claiming, submitClaim, backToLogin, requestBackToLogin,
       isDark, toggleTheme,
       passwordForm, passwordErrors, passwordSubmitError, passwordSubmitting, openPasswordPage, submitPassword,
       loginErrorMessage, retryLogin, subPages, isObserver, availableRoles, switchRole,

@@ -867,8 +867,6 @@
   .ga-title-sub { padding:2px 16px 0; font-size:12px; color:#646566; }
   .ga-title-name { padding:2px 16px 0; font-size:15px; font-weight:600; color:#323233; }
   .pay-dialog-title { font-size:18px; font-weight:600; color:#323233; }
-  /* 认领页字段固定白底（内联），文字与标签须固定深色，否则夜间模式白底浅字不可见 */
-  .claim-field .van-field__control, .claim-field .van-field__label { color:#323233; }
   .van-theme-dark .signin-status-box { background:#2b2413; color:#f5f5f5; }
   .van-theme-dark .signin-status-danger { color:#ff7a85; }
   /* 用户自助现场签到：绿色完成态必须保持实色（Vant disabled 默认半透明会灰化） */

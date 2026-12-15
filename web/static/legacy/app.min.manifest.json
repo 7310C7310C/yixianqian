@@ -1,13 +1,13 @@
 {
   "source": {
     "path": "app.js",
-    "bytes": 452811,
-    "sha256": "b9b92d7de1012d21e1714e771566a71a9a1045feaa4c8b78f0abd38d71133498"
+    "bytes": 446064,
+    "sha256": "8aac12fc7c3e4a5812189d3db6341c7ed196aa690fa2f4fb00942ec1ab7360c6"
   },
   "min": {
     "path": "app.min.js",
-    "bytes": 190717,
-    "sha256": "497d84063c2dbfacd81f1d520d97ce9b737db3ced236ffba81e7fbe0a7442ece"
+    "bytes": 187756,
+    "sha256": "3433aaaac5c19e1f208036f90c86a08cb8f4d9352570fe1743860f4ff6987df5"
   },
   "tool": {
     "name": "esbuild",

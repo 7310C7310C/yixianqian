@@ -252,7 +252,7 @@
   <div class="login-logo">💕</div>
   <div class="login-title">一线牵</div>
   <div class="login-desc">真实、纯粹的交友平台<br>请使用手机号与密码登录</div>
-  <div v-if="loginError && !showPersonalGuide && !showClaim" style="color:#ee0a24;font-size:13px;margin-bottom:12px;padding:0 20px;">{{ loginErrorMessage || '登录失败，请重试' }}</div>
+  <div v-if="loginError && !showPersonalGuide" style="color:#ee0a24;font-size:13px;margin-bottom:12px;padding:0 20px;">{{ loginErrorMessage || '登录失败，请重试' }}</div>
 
   <!-- 个人版引导 -->
   <div v-if="showPersonalGuide" style="width:86%;max-width:340px;margin:0 auto 16px;text-align:left;box-sizing:border-box;">
@@ -276,25 +276,7 @@
     </div>
   </div>
 
-  <!-- 预报名认领（微信/浏览器先填过表，现场补飞书身份） -->
-  <div v-if="showClaim" style="width:86%;max-width:340px;margin:0 auto 14px;box-sizing:border-box;">
-    <div style="background:#fff5f6;border:1px solid #ffd9e0;border-radius:12px;padding:14px;box-sizing:border-box;">
-      <div style="font-size:14px;color:#ad2139;font-weight:600;margin-bottom:6px;">📝 认领预报名资料</div>
-      <div style="font-size:12px;color:#6b7280;line-height:1.6;margin-bottom:12px;">如果你已在微信或手机浏览器填过注册表，输入当时填写的姓名和手机号，即可把资料与你的飞书账号连起来。</div>
-      <van-field v-model="claimName" label="姓名" placeholder="注册时填的真实姓名" clearable :disabled="claiming" class="claim-field"
-        style="border-radius:8px;overflow:hidden;margin-bottom:8px;background:#fff;"></van-field>
-      <van-field v-model="claimPhone" label="手机号" type="tel" maxlength="11" placeholder="11 位手机号" clearable :disabled="claiming" class="claim-field"
-        style="border-radius:8px;overflow:hidden;margin-bottom:12px;background:#fff;"></van-field>
-      <van-button type="primary" color="#ff6b81" block :loading="claiming" @click="submitClaim">认领并进入</van-button>
-      <div style="text-align:center;margin-top:10px;font-size:12px;">
-        <span style="color:#6b7280;">还没填过注册表？</span>
-        <span style="color:#ff6b81;margin-left:6px;" @click="requestBackToLogin">返回</span>
-      </div>
-    </div>
-    <div style="font-size:11.5px;color:#9a6a12;line-height:1.6;margin-top:8px;text-align:center;">姓名和手机号需与注册时一致。资料已审核通过的，认领后直接进入并自动报名活动；尚未审核的会先进入人工审核。</div>
-  </div>
-
-  <van-button type="primary" color="#ff6b81" style="width:86%;max-width:340px;box-sizing:border-box;" @click="retryLogin" v-if="loginError && !showClaim">{{ showPersonalGuide ? '我已创建团队，重新进入' : '重新登录' }}</van-button>
+  <van-button type="primary" color="#ff6b81" style="width:86%;max-width:340px;box-sizing:border-box;" @click="retryLogin" v-if="loginError">{{ showPersonalGuide ? '我已创建团队，重新进入' : '重新登录' }}</van-button>
 </div>
 <!-- 账号状态门禁（待审核/已退出） -->
 <div v-else-if="gateMessage" class="login-page">

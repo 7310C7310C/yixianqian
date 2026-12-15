@@ -3,7 +3,7 @@
 <!-- doc-meta
 owner: maintainer
 status: current
-last_verified: 2026-11-06
+last_verified: 2026-12-15
 sources: []
 -->
 
@@ -76,7 +76,7 @@ M6 进入条件：上述验收项完成，`docs/PRODUCT.md` 有证据地签核�
 - **内容合规历史照片**：`facebackfill` 默认不调用腾讯；历史照片未按新规则重判，
   如需纠正必须显式 `TENCENT_FACE_BACKFILL=true` 短时回填（按次计费）。
 - **裁切**：v1 黑边裁切未移植，`faces.tb/lr` 固定 `[0,0]`。
-- **媒体孤儿（P3）**：非属主删除最后一个 `profile_photos` 引用时保留 media/R2 对象；当前无 GC。
+- **媒体孤儿（P3）**：非属主删除最后一个 `profile_photos` 引用时保留 media/R2 对象；提供 `cmd/mediaorphan` 离线清理（先 `-dry-run` 看数），未接定时任务。
 - **管理员核对/账号数**：v1 `ADMIN_OPEN_IDS` 不在 Bitable 导出；迁移记录与 staging 账号数存在差异，待核对。
 - **生产切换**：v2 未切生产；`app.nantou.love` 仍是 v1。
 

@@ -5,4 +5,4 @@ package httpserver
 // assetVersion hashes the contents of web/static (sorted paths, NUL separator,
 // .gz/.br siblings skipped) and is consumed by templates via ?v=. Regenerate
 // with go generate instead of editing this file.
-const assetVersion = "d0d4ec"
+const assetVersion = "7b4fd3"

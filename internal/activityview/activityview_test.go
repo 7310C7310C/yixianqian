@@ -148,14 +148,20 @@ func TestCanSelfSigninBoundaries(t *testing.T) {
 // A view built without a request clock (for example a grouping result literal)
 // must never advertise self sign-in.
 func TestCanSelfSigninRequiresObservedClock(t *testing.T) {
+	// Use no schedule window for the zero-clock case so the IsZero guard is the
+	// only thing that can reject it; otherwise StartsAt.After(zero) masks it.
+	zeroClock := ActivityView{
+		SigninEnabled: true, signinCodeSet: true, MySignup: true, Status: db.ActivityStatusOpen,
+	}
+	if zeroClock.SelfSigninAllowed() {
+		t.Fatal("zero observedAt must not allow self sign-in")
+	}
 	start := time.Date(2026, 10, 27, 18, 0, 0, 0, TimeZone)
 	end := start.Add(time.Hour)
-	view := ActivityView{
-		SigninEnabled: true, MySignup: true, Status: db.ActivityStatusOpen,
-		StartsAt: &start, EndsAt: &end,
-	}
-	if view.SelfSigninAllowed() {
-		t.Fatal("zero observedAt must not allow self sign-in")
+	zeroClock.StartsAt, zeroClock.EndsAt = &start, &end
+	zeroClock.observedAt = start
+	if !zeroClock.SelfSigninAllowed() {
+		t.Fatal("valid observedAt inside window should allow self sign-in")
 	}
 }
 
@@ -173,12 +179,36 @@ func TestActivityViewJSONFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := string(encoded)
-	if !strings.Contains(body, `"can_self_signin":true`) {
-		t.Fatalf("json missing can_self_signin: %s", body)
+	for _, want := range []string{`"can_self_signin":true`, `"activity_id":"A-JSON"`, `"record_id":"A-JSON"`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("json missing %s: %s", want, body)
+		}
 	}
 	if strings.Contains(body, `"StartsAt"`) || strings.Contains(body, `"EndsAt"`) ||
 		strings.Contains(body, `"observedAt"`) {
 		t.Fatalf("json leaked raw schedule fields: %s", body)
+	}
+}
+
+func TestActivityFeeAndCapacityLabels(t *testing.T) {
+	fees := []struct{ in, want string }{
+		{"", "免费"},
+		{"  ", "免费"},
+		{"50", "50 元"},
+		{"50元", "50元"},
+		{"¥50", "¥50"},
+		{"面议", "面议"},
+	}
+	for _, tc := range fees {
+		if got := ActivityFeeLabel(tc.in); got != tc.want {
+			t.Errorf("ActivityFeeLabel(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+	if got := ActivityCapacityLabel(0); got != "不限" {
+		t.Errorf("ActivityCapacityLabel(0) = %q, want 不限", got)
+	}
+	if got := ActivityCapacityLabel(20); got != "20" {
+		t.Errorf("ActivityCapacityLabel(20) = %q, want 20", got)
 	}
 }
 

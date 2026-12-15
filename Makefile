@@ -128,6 +128,7 @@ ops-build:
 	$(GO) build -buildvcs=false -trimpath -ldflags "$(LDFLAGS)" -o bin/facebackfill ./cmd/facebackfill
 	$(GO) build -buildvcs=false -trimpath -ldflags "$(LDFLAGS)" -o bin/thumbwarm ./cmd/thumbwarm
 	$(GO) build -buildvcs=false -trimpath -ldflags "$(LDFLAGS)" -o bin/regionfix ./cmd/regionfix
+	$(GO) build -buildvcs=false -trimpath -ldflags "$(LDFLAGS)" -o bin/mediaorphan ./cmd/mediaorphan
 
 run:
 	$(GO) run ./cmd/server

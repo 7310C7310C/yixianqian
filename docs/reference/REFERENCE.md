@@ -28,6 +28,9 @@ sources: []
 | `cmd/facebackfill` | `-limit` | int | `0` | 最多处理多少张照片（按 media_id 去重）；0=全部 | `cmd/facebackfill/main.go` |
 | `cmd/facebackfill` | `-user` | string | `""` | 只处理指定 legacy user id，例如 U-0006 | `cmd/facebackfill/main.go` |
 | `cmd/facebackfill` | `-workers` | int | `2` | 并发检测数（1-8） | `cmd/facebackfill/main.go` |
+| `cmd/mediaorphan` | `-dry-run` | bool | `false` | 只统计孤儿 media 数量与字节数；不访问 R2、不删行 | `cmd/mediaorphan/main.go` |
+| `cmd/mediaorphan` | `-limit` | int | `0` | 最多处理多少行（按 created_at,id 升序）；0=全部 | `cmd/mediaorphan/main.go` |
+| `cmd/mediaorphan` | `-min-age` | duration | `24*time.Hour` | 只处理创建时间早于 now-min-age 的 media | `cmd/mediaorphan/main.go` |
 | `cmd/migrate` | — | — | — | — | `cmd/migrate/main.go` |
 | `cmd/piirotate` | `-dry-run` | bool | `false` | verify and count without writing | `cmd/piirotate/main.go` |
 | `cmd/regionfix` | `-apply` | bool | `false` | write repairs (default: dry-run) | `cmd/regionfix/main.go` |
@@ -381,6 +384,7 @@ sources: []
 | 路径 | Go package | 源码说明 |
 |---|---|---|
 | `cmd/facebackfill` | main | Command facebackfill 批量补齐迁移照片的本地人脸检测结果。 |
+| `cmd/mediaorphan` | main | Command mediaorphan deletes media rows that no feature references and their |
 | `cmd/migrate` | main | Command migrate applies embedded migrations once, outside the server |
 | `cmd/piirotate` | main | Command piirotate re-encrypts and re-hashes ID-card rows written with the |
 | `cmd/regionfix` | main | Command regionfix normalizes users.city / native_place / church_location to |
