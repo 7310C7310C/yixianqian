@@ -5,11 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/7310C7310C/yixianqian/internal/adminview"
 	"github.com/7310C7310C/yixianqian/internal/db"
 	"github.com/7310C7310C/yixianqian/internal/platform"
 )
@@ -88,26 +88,7 @@ type adminActivityDetailPageData struct {
 	MediaMaxMB                int
 }
 
-const (
-	adminActivityStatusDraft = "草稿"
-	adminRosterPageSize      = 10
-)
-
-// adminActivityStatuses is the complete editable status set. The DB constants
-// are the source of truth; 草稿 is kept for activities created as drafts by the
-// previous admin.
-var adminActivityStatuses = []string{
-	db.ActivityStatusOpen,
-	db.ActivityStatusNotStarted,
-	db.ActivityStatusFull,
-	db.ActivityStatusFinished,
-	db.ActivityStatusCancelled,
-	adminActivityStatusDraft,
-}
-
-func adminActivityStatusKnown(status string) bool {
-	return containsString(adminActivityStatuses, status)
-}
+const adminRosterPageSize = 10
 
 func (a *App) handleAdminActivitiesPage(w http.ResponseWriter, r *http.Request, _ adminAccess) {
 	// 管理台不再渲染 SSR 活动列表：统一切到 v1 原版活动管理（native_admin）。
@@ -136,7 +117,7 @@ func (a *App) renderAdminActivityEdit(w http.ResponseWriter, r *http.Request, ac
 
 func (a *App) renderAdminActivityEditStatus(w http.ResponseWriter, r *http.Request, access adminAccess,
 	activity *db.Activity, status int, errMessage, newStatus string) {
-	data := adminActivityEditPageData{Activity: activity, IsNew: activity == nil, Error: errMessage, Statuses: adminActivityStatuses}
+	data := adminActivityEditPageData{Activity: activity, IsNew: activity == nil, Error: errMessage, Statuses: adminview.ActivityStatuses}
 	if activity == nil {
 		data.Activity = &db.Activity{Status: newStatus}
 	} else {
@@ -151,7 +132,7 @@ func (a *App) renderAdminActivityEditStatus(w http.ResponseWriter, r *http.Reque
 				a.logger(r).Warn("load admin activity poster name failed", "error", err, "activity_id", activity.ID)
 			}
 		}
-		if activity.Status == "" || !adminActivityStatusKnown(activity.Status) {
+		if activity.Status == "" || !adminview.ActivityStatusKnown(activity.Status) {
 			data.StatusKeep = true
 			data.StatusUnknown = activity.Status
 		}
@@ -313,11 +294,11 @@ func (a *App) handleAdminActivityCreate(w http.ResponseWriter, r *http.Request, 
 		a.audit(r, &access.User.ID, "admin.activity.poster", "activity", activity.ActivityNo,
 			map[string]any{"media_id": poster.ID, "source": "create"})
 		a.audit(r, &access.User.ID, "admin.activity.create", "activity", activity.ActivityNo, nil)
-		http.Redirect(w, r, adminActivityURL(activity.ID, "活动已创建，海报已上传。")+"#poster", http.StatusSeeOther)
+		http.Redirect(w, r, adminview.ActivityURL(activity.ID, "活动已创建，海报已上传。")+"#poster", http.StatusSeeOther)
 		return
 	}
 	a.audit(r, &access.User.ID, "admin.activity.create", "activity", activity.ActivityNo, nil)
-	http.Redirect(w, r, adminActivityURL(activity.ID, "活动已创建。"), http.StatusSeeOther)
+	http.Redirect(w, r, adminview.ActivityURL(activity.ID, "活动已创建。"), http.StatusSeeOther)
 }
 
 func (a *App) handleAdminActivityUpdate(w http.ResponseWriter, r *http.Request, access adminAccess) {
@@ -365,188 +346,25 @@ func (a *App) handleAdminActivityUpdate(w http.ResponseWriter, r *http.Request, 
 		}
 		a.audit(r, &access.User.ID, "admin.activity.poster", "activity", updated.ActivityNo,
 			map[string]any{"media_id": poster.ID, "source": "edit"})
-		http.Redirect(w, r, adminActivityURL(updated.ID, "活动已保存，海报已更新。")+"#poster", http.StatusSeeOther)
+		http.Redirect(w, r, adminview.ActivityURL(updated.ID, "活动已保存，海报已更新。")+"#poster", http.StatusSeeOther)
 		return
 	}
-	http.Redirect(w, r, adminActivityURL(updated.ID, "活动已保存。"), http.StatusSeeOther)
-}
-
-func adminActivityURL(activityID int64, notice string) string {
-	return fmt.Sprintf("/admin/activities/%d?notice=%s", activityID, url.QueryEscape(notice))
-}
-
-// normalizeAdminRosterAttendance accepts only the filter values the roster
-// supports; anything else is treated as "all".
-func normalizeAdminRosterAttendance(raw string) string {
-	switch strings.TrimSpace(raw) {
-	case "checked", "unchecked", "late", "absent":
-		return strings.TrimSpace(raw)
-	default:
-		return ""
-	}
-}
-
-// adminActivityRosterHref keeps the roster filter and page in the URL so the
-// browser can return to the list (and the #roster anchor) after a redirect.
-func adminActivityRosterHref(activityID int64, query, attendance string, page int) string {
-	values := url.Values{}
-	if query != "" {
-		values.Set("q", query)
-	}
-	if attendance = normalizeAdminRosterAttendance(attendance); attendance != "" {
-		values.Set("attendance", attendance)
-	}
-	if page > 1 {
-		values.Set("page", strconv.Itoa(page))
-	}
-	target := fmt.Sprintf("/admin/activities/%d", activityID)
-	if encoded := values.Encode(); encoded != "" {
-		target += "?" + encoded
-	}
-	return target + "#roster"
-}
-
-// adminActivityMemberHref redirects to the exact roster row while preserving
-// the search, attendance filter and page the admin was looking at.
-func adminActivityMemberHref(activityID int64, notice, query, attendance string, page int, userID int64) string {
-	values := url.Values{}
-	values.Set("notice", notice)
-	values.Set("roster", "attendance")
-	if query != "" {
-		values.Set("q", query)
-	}
-	if attendance = normalizeAdminRosterAttendance(attendance); attendance != "" {
-		values.Set("attendance", attendance)
-	}
-	if page > 1 {
-		values.Set("page", strconv.Itoa(page))
-	}
-	if userID > 0 {
-		values.Set("updated", strconv.FormatInt(userID, 10))
-	}
-	target := fmt.Sprintf("/admin/activities/%d?%s", activityID, values.Encode())
-	if userID > 0 {
-		target += fmt.Sprintf("#member-%d", userID)
-	}
-	return target
-}
-
-// adminActivityRosterNoticeHref puts the notice next to the roster when the
-// updated member no longer matches the active filter.
-func adminActivityRosterNoticeHref(activityID int64, notice, query, attendance string, page int) string {
-	values := url.Values{}
-	values.Set("notice", notice)
-	values.Set("roster", "attendance")
-	if query != "" {
-		values.Set("q", query)
-	}
-	if attendance = normalizeAdminRosterAttendance(attendance); attendance != "" {
-		values.Set("attendance", attendance)
-	}
-	if page > 1 {
-		values.Set("page", strconv.Itoa(page))
-	}
-	return fmt.Sprintf("/admin/activities/%d?%s#roster", activityID, values.Encode())
-}
-
-// adminActivityBroadcastHref pins the send result to the broadcast card.
-func adminActivityBroadcastHref(activityID int64, notice string) string {
-	values := url.Values{}
-	values.Set("notice", notice)
-	values.Set("broadcast", "sent")
-	return fmt.Sprintf("/admin/activities/%d?%s#broadcast", activityID, values.Encode())
-}
-
-func parseAdminRosterPage(raw string) int {
-	page, err := strconv.Atoi(strings.TrimSpace(raw))
-	if err != nil || page < 1 {
-		return 1
-	}
-	return page
-}
-
-// filterAdminRoster applies the server-side roster search and attendance
-// filter. Query matching is case-insensitive across name, nickname, legacy id
-// and the already-masked phone number.
-func filterAdminRoster(roster []db.AdminActivityRosterEntry, query, attendance string) []db.AdminActivityRosterEntry {
-	query = strings.ToLower(strings.TrimSpace(query))
-	attendance = strings.TrimSpace(attendance)
-	if query == "" && (attendance == "" || attendance == "all") {
-		return roster
-	}
-	out := make([]db.AdminActivityRosterEntry, 0, len(roster))
-	for _, entry := range roster {
-		switch attendance {
-		case "", "all":
-		case "checked":
-			if !entry.Attendance.CheckedIn() {
-				continue
-			}
-		case "unchecked":
-			if entry.Attendance != "" {
-				continue
-			}
-		case "late":
-			if entry.Attendance != db.AttendanceLate {
-				continue
-			}
-		case "absent":
-			if entry.Attendance != db.AttendanceAbsent {
-				continue
-			}
-		}
-		if query != "" {
-			haystack := strings.ToLower(strings.Join([]string{
-				entry.Name, entry.Nickname, entry.LegacyUserID, entry.PhoneMasked,
-			}, "\n"))
-			if !strings.Contains(haystack, query) {
-				continue
-			}
-		}
-		out = append(out, entry)
-	}
-	return out
-}
-
-// adminRosterReturnState is the filter context a roster action must preserve
-// across its POST/redirect/get cycle.
-type adminRosterReturnState struct {
-	Query      string
-	Attendance string
-	Page       int
+	http.Redirect(w, r, adminview.ActivityURL(updated.ID, "活动已保存。"), http.StatusSeeOther)
 }
 
 func adminRosterReturnFromRequest(r *http.Request, activityID int64) adminRosterReturnState {
 	state := adminRosterReturnState{
 		Query:      strings.TrimSpace(r.PostFormValue("q")),
-		Attendance: normalizeAdminRosterAttendance(r.PostFormValue("attendance")),
-		Page:       parseAdminRosterPage(r.PostFormValue("page")),
+		Attendance: adminview.NormalizeRosterAttendance(r.PostFormValue("attendance")),
+		Page:       adminview.ParseRosterPage(r.PostFormValue("page")),
 	}
 	// Old pages (or non-browser clients) may only send return_to.
 	if state.Query == "" && state.Attendance == "" && state.Page <= 1 {
-		if parsed, ok := parseAdminRosterReturnTo(r.PostFormValue("return_to"), activityID); ok {
+		if parsed, ok := adminview.ParseRosterReturnTo(r.PostFormValue("return_to"), activityID); ok {
 			return parsed
 		}
 	}
 	return state
-}
-
-func parseAdminRosterReturnTo(raw string, activityID int64) (adminRosterReturnState, bool) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return adminRosterReturnState{}, false
-	}
-	parsed, err := url.Parse(raw)
-	if err != nil || parsed.Scheme != "" || parsed.Host != "" ||
-		parsed.Path != fmt.Sprintf("/admin/activities/%d", activityID) {
-		return adminRosterReturnState{}, false
-	}
-	values := parsed.Query()
-	return adminRosterReturnState{
-		Query:      strings.TrimSpace(values.Get("q")),
-		Attendance: normalizeAdminRosterAttendance(values.Get("attendance")),
-		Page:       parseAdminRosterPage(values.Get("page")),
-	}, true
 }
 
 // adminActivityByPath resolves the numeric id from the route. It writes the
@@ -636,9 +454,9 @@ func (a *App) renderAdminActivityDetail(w http.ResponseWriter, r *http.Request, 
 	}
 	query := r.URL.Query()
 	rosterQuery := strings.TrimSpace(query.Get("q"))
-	rosterAttendance := normalizeAdminRosterAttendance(query.Get("attendance"))
-	filteredRoster := filterAdminRoster(roster, rosterQuery, rosterAttendance)
-	page := parseAdminRosterPage(query.Get("page"))
+	rosterAttendance := adminview.NormalizeRosterAttendance(query.Get("attendance"))
+	filteredRoster := adminview.FilterRoster(roster, rosterQuery, rosterAttendance)
+	page := adminview.ParseRosterPage(query.Get("page"))
 	pageCount := (len(filteredRoster) + adminRosterPageSize - 1) / adminRosterPageSize
 	if pageCount == 0 {
 		pageCount = 1
@@ -660,12 +478,12 @@ func (a *App) renderAdminActivityDetail(w http.ResponseWriter, r *http.Request, 
 	}
 	prevURL, nextURL := "", ""
 	if page > 1 {
-		prevURL = adminActivityRosterHref(activity.ID, rosterQuery, rosterAttendance, page-1)
+		prevURL = adminview.RosterHref(activity.ID, rosterQuery, rosterAttendance, page-1)
 	}
 	if page < pageCount {
-		nextURL = adminActivityRosterHref(activity.ID, rosterQuery, rosterAttendance, page+1)
+		nextURL = adminview.RosterHref(activity.ID, rosterQuery, rosterAttendance, page+1)
 	}
-	statusKeep := activity.Status == "" || !adminActivityStatusKnown(activity.Status)
+	statusKeep := activity.Status == "" || !adminview.ActivityStatusKnown(activity.Status)
 	statusUnknown := ""
 	if statusKeep {
 		statusUnknown = activity.Status
@@ -687,7 +505,7 @@ func (a *App) renderAdminActivityDetail(w http.ResponseWriter, r *http.Request, 
 		Activity:                  &activity,
 		Roster:                    rosterPage,
 		Stats:                     stats[activity.ID],
-		Statuses:                  adminActivityStatuses,
+		Statuses:                  adminview.ActivityStatuses,
 		StatusKeep:                statusKeep,
 		StatusUnknown:             statusUnknown,
 		RosterAllCount:            len(roster),
@@ -699,14 +517,14 @@ func (a *App) renderAdminActivityDetail(w http.ResponseWriter, r *http.Request, 
 		RosterPageCount:           pageCount,
 		RosterPrevURL:             prevURL,
 		RosterNextURL:             nextURL,
-		RosterClearURL:            adminActivityRosterHref(activity.ID, "", "", 1),
-		RosterReturnTo:            adminActivityRosterHref(activity.ID, rosterQuery, rosterAttendance, page),
+		RosterClearURL:            adminview.RosterHref(activity.ID, "", "", 1),
+		RosterReturnTo:            adminview.RosterHref(activity.ID, rosterQuery, rosterAttendance, page),
 		RosterNotice:              rosterNotice,
 		RosterNoticeUserID:        rosterNoticeUserID,
 		SignupAudienceCount:       len(audience.SignupUserIDs),
 		ObserverAudienceCount:     len(audience.ObserverUserIDs),
 		SingleAudienceCount:       len(audience.SingleUserIDs),
-		AudienceTotal:             len(adminBroadcastRecipients(audience, true, true, true)),
+		AudienceTotal:             len(adminview.BroadcastRecipients(audience, true, true, true)),
 		BroadcastKey:              form.Key,
 		BroadcastTitle:            form.Title,
 		BroadcastBody:             form.Body,
@@ -794,7 +612,7 @@ func (a *App) handleAdminActivityPosterUpload(w http.ResponseWriter, r *http.Req
 	}
 	a.audit(r, &access.User.ID, "admin.activity.poster", "activity", activity.ActivityNo,
 		map[string]any{"media_id": saved.ID})
-	http.Redirect(w, r, adminActivityURL(activity.ID, "海报已更新。"), http.StatusSeeOther)
+	http.Redirect(w, r, adminview.ActivityURL(activity.ID, "海报已更新。"), http.StatusSeeOther)
 }
 
 func (a *App) handleAdminActivityAttendance(w http.ResponseWriter, r *http.Request, access adminAccess) {
@@ -842,10 +660,10 @@ func (a *App) handleAdminActivityAttendance(w http.ResponseWriter, r *http.Reque
 	roster, err := a.db.AdminActivityRoster(r.Context(), activity.ID)
 	if err != nil {
 		a.logger(r).Error("reload admin activity roster failed", "error", err, "activity_id", activity.ID)
-		http.Redirect(w, r, adminActivityRosterNoticeHref(activity.ID, notice, ret.Query, ret.Attendance, 1), http.StatusSeeOther)
+		http.Redirect(w, r, adminview.RosterNoticeHref(activity.ID, notice, ret.Query, ret.Attendance, 1), http.StatusSeeOther)
 		return
 	}
-	filtered := filterAdminRoster(roster, ret.Query, ret.Attendance)
+	filtered := adminview.FilterRoster(roster, ret.Query, ret.Attendance)
 	page, found := 1, false
 	for i, entry := range filtered {
 		if entry.UserID == userID {
@@ -854,7 +672,7 @@ func (a *App) handleAdminActivityAttendance(w http.ResponseWriter, r *http.Reque
 		}
 	}
 	if found {
-		http.Redirect(w, r, adminActivityMemberHref(activity.ID, notice, ret.Query, ret.Attendance, page, userID), http.StatusSeeOther)
+		http.Redirect(w, r, adminview.MemberHref(activity.ID, notice, ret.Query, ret.Attendance, page, userID), http.StatusSeeOther)
 		return
 	}
 	// The updated member no longer matches the attendance filter (for example
@@ -864,7 +682,7 @@ func (a *App) handleAdminActivityAttendance(w http.ResponseWriter, r *http.Reque
 	if ret.Attendance != "" {
 		notice = "签到状态已更新；该会员已不符合当前出席筛选，已清除筛选并回到第一页。"
 	}
-	http.Redirect(w, r, adminActivityRosterNoticeHref(activity.ID, notice, ret.Query, "", 1), http.StatusSeeOther)
+	http.Redirect(w, r, adminview.RosterNoticeHref(activity.ID, notice, ret.Query, "", 1), http.StatusSeeOther)
 }
 
 func (a *App) handleAdminActivityBroadcast(w http.ResponseWriter, r *http.Request, access adminAccess) {
@@ -888,7 +706,7 @@ func (a *App) handleAdminActivityBroadcast(w http.ResponseWriter, r *http.Reques
 			"请至少选择一个收件人群组。", "", "", "")
 		return
 	}
-	if !validBroadcastKey(form.Key) {
+	if !adminview.ValidBroadcastKey(form.Key) {
 		form.Key = ""
 		a.renderAdminActivityDetail(w, r, access, activity, form, http.StatusBadRequest,
 			"广播请求已过期，请重新整理页面后再试。", "", "", "")
@@ -901,7 +719,7 @@ func (a *App) handleAdminActivityBroadcast(w http.ResponseWriter, r *http.Reques
 		a.renderError(w, r, http.StatusInternalServerError, "系统暂时无法处理", "请稍后再试。")
 		return
 	}
-	recipients := adminBroadcastRecipients(audience, form.IncludeSignups, form.IncludeObservers, form.IncludeSingles)
+	recipients := adminview.BroadcastRecipients(audience, form.IncludeSignups, form.IncludeObservers, form.IncludeSingles)
 	if action == "preview" {
 		if len(recipients) == 0 {
 			a.renderAdminActivityDetail(w, r, access, activity, form, http.StatusBadRequest,
@@ -910,15 +728,15 @@ func (a *App) handleAdminActivityBroadcast(w http.ResponseWriter, r *http.Reques
 		}
 		// Keep the preview count next to the form and sign the exact audience
 		// so a later send cannot silently target a different set.
-		token, err := signAdminBroadcastPreview(a.cfg.SessionSecret, adminBroadcastPreviewClaims{
-			Version:          adminBroadcastPreviewVersion,
+		token, err := adminview.SignBroadcastPreview(a.cfg.SessionSecret, adminview.BroadcastPreviewClaims{
+			Version:          adminview.BroadcastPreviewVersion,
 			ActivityID:       activity.ID,
 			Key:              form.Key,
 			IncludeSignups:   form.IncludeSignups,
 			IncludeObservers: form.IncludeObservers,
 			IncludeSingles:   form.IncludeSingles,
 			Count:            len(recipients),
-			Fingerprint:      adminBroadcastFingerprint(recipients),
+			Fingerprint:      adminview.BroadcastFingerprint(recipients),
 			IssuedAt:         a.clock.Now().Unix(),
 		})
 		if err != nil {
@@ -934,7 +752,7 @@ func (a *App) handleAdminActivityBroadcast(w http.ResponseWriter, r *http.Reques
 	}
 	// Sending is a second, explicit step after the preview so an accidental
 	// click cannot reach every signup and observer on the site.
-	claims, err := verifyAdminBroadcastPreview(a.cfg.SessionSecret,
+	claims, err := adminview.VerifyBroadcastPreview(a.cfg.SessionSecret,
 		r.PostFormValue("broadcast_preview_token"), a.clock.Now())
 	if err != nil {
 		a.renderAdminActivityDetail(w, r, access, activity, form, http.StatusBadRequest,
@@ -952,7 +770,7 @@ func (a *App) handleAdminActivityBroadcast(w http.ResponseWriter, r *http.Reques
 			"收件人群组在预览后已变更，请重新预览后再发送。", "", "", "")
 		return
 	}
-	if len(recipients) != claims.Count || adminBroadcastFingerprint(recipients) != claims.Fingerprint {
+	if len(recipients) != claims.Count || adminview.BroadcastFingerprint(recipients) != claims.Fingerprint {
 		a.renderAdminActivityDetail(w, r, access, activity, form, http.StatusBadRequest,
 			"收件人名单在预览后已变化，请重新预览后再发送。", "", "", "")
 		return
@@ -1021,7 +839,7 @@ func (a *App) handleAdminActivityBroadcast(w http.ResponseWriter, r *http.Reques
 	if sent == 0 {
 		notice = fmt.Sprintf("该广播已发送过，本次未重复发送（对象 %d 人）。", len(recipients))
 	}
-	http.Redirect(w, r, adminActivityBroadcastHref(activity.ID, notice), http.StatusSeeOther)
+	http.Redirect(w, r, adminview.BroadcastHref(activity.ID, notice), http.StatusSeeOther)
 }
 
 // adminBroadcastAudienceText renders the selected groups for the confirmation
@@ -1055,52 +873,6 @@ func adminBroadcastAudienceLabels(form adminActivityBroadcastForm) []string {
 	return labels
 }
 
-// adminBroadcastRecipients unions all three sets while preserving signup-first
-// order; the handler uses it for both preview counts and sending.
-func adminBroadcastRecipients(audience db.AdminActivityBroadcastAudience, includeSignups, includeObservers, includeSingles bool) []int64 {
-	seen := make(map[int64]struct{}, len(audience.SignupUserIDs)+len(audience.ObserverUserIDs)+len(audience.SingleUserIDs))
-	out := make([]int64, 0, len(audience.SignupUserIDs)+len(audience.ObserverUserIDs)+len(audience.SingleUserIDs))
-	appendIDs := func(ids []int64) {
-		for _, userID := range ids {
-			if _, ok := seen[userID]; ok {
-				continue
-			}
-			seen[userID] = struct{}{}
-			out = append(out, userID)
-		}
-	}
-	if includeSignups {
-		appendIDs(audience.SignupUserIDs)
-	}
-	if includeObservers {
-		appendIDs(audience.ObserverUserIDs)
-	}
-	if includeSingles {
-		appendIDs(audience.SingleUserIDs)
-	}
-	return out
-}
-
-// validBroadcastKey accepts the UUID shape generated by platform.NewUUID.
-func validBroadcastKey(key string) bool {
-	key = strings.TrimSpace(key)
-	if len(key) != 36 {
-		return false
-	}
-	for i, c := range key {
-		if i == 8 || i == 13 || i == 18 || i == 23 {
-			if c != '-' {
-				return false
-			}
-			continue
-		}
-		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
-			return false
-		}
-	}
-	return true
-}
-
 func (a *App) parseAdminActivityForm(r *http.Request, existing *db.Activity) (db.AdminActivityInput, error) {
 	if err := r.ParseForm(); err != nil {
 		return db.AdminActivityInput{}, errors.New("表单格式不正确")
@@ -1120,7 +892,7 @@ func (a *App) parseAdminActivityForm(r *http.Request, existing *db.Activity) (db
 			return db.AdminActivityInput{}, errors.New("请选择活动状态")
 		}
 		status = existing.Status
-	} else if !adminActivityStatusKnown(status) {
+	} else if !adminview.ActivityStatusKnown(status) {
 		// Unknown legacy statuses may only be kept as-is; the form's
 		// "keep current" option posts the stored value back unchanged.
 		if existing == nil || status != existing.Status {
@@ -1139,15 +911,15 @@ func (a *App) parseAdminActivityForm(r *http.Request, existing *db.Activity) (db
 	if err != nil || female < 0 {
 		return db.AdminActivityInput{}, errors.New("每组女生数必须是非负整数")
 	}
-	publish, err := parseAdminActivityTime(r.PostFormValue("publish_at"))
+	publish, err := adminview.ParseAdminActivityTime(r.PostFormValue("publish_at"))
 	if err != nil {
 		return db.AdminActivityInput{}, errors.New("发布时间格式不正确")
 	}
-	start, err := parseAdminActivityTime(r.PostFormValue("start_at"))
+	start, err := adminview.ParseAdminActivityTime(r.PostFormValue("start_at"))
 	if err != nil {
 		return db.AdminActivityInput{}, errors.New("开始时间格式不正确")
 	}
-	end, err := parseAdminActivityTime(r.PostFormValue("end_at"))
+	end, err := adminview.ParseAdminActivityTime(r.PostFormValue("end_at"))
 	if err != nil {
 		return db.AdminActivityInput{}, errors.New("结束时间格式不正确")
 	}
@@ -1164,17 +936,4 @@ func (a *App) parseAdminActivityForm(r *http.Request, existing *db.Activity) (db
 		return db.AdminActivityInput{}, err
 	}
 	return in, nil
-}
-
-// aFormCSRFValid is kept separate so the activity form can be unit-tested.
-func parseAdminActivityTime(raw string) (*time.Time, error) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return nil, nil
-	}
-	t, err := time.ParseInLocation("2006-01-02T15:04", raw, time.Local)
-	if err != nil {
-		return nil, err
-	}
-	return &t, nil
 }

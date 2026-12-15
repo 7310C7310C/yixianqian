@@ -394,6 +394,7 @@ sources: []
 | `cmd/token` | main | Command token issues a one-time activation URL for an existing user or for a |
 | `deploy` | — | — |
 | `internal/activityview` | activityview | — |
+| `internal/adminview` | adminview | — |
 | `internal/assetversion` | assetversion | Package assetversion derives the cache-busting version for embedded static |
 | `internal/auth` | auth | — |
 | `internal/config` | config | Package config is the single entry point for environment configuration. |
