@@ -28,6 +28,9 @@ sources: []
 | `cmd/facebackfill` | `-limit` | int | `0` | 最多处理多少张照片（按 media_id 去重）；0=全部 | `cmd/facebackfill/main.go` |
 | `cmd/facebackfill` | `-user` | string | `""` | 只处理指定 legacy user id，例如 U-0006 | `cmd/facebackfill/main.go` |
 | `cmd/facebackfill` | `-workers` | int | `2` | 并发检测数（1-8） | `cmd/facebackfill/main.go` |
+| `cmd/marginsbackfill` | `-dry-run` | bool | `false` | 只统计待回填数量，不访问 R2、不写库 | `cmd/marginsbackfill/main.go` |
+| `cmd/marginsbackfill` | `-limit` | int | `0` | 最多处理多少张照片（按 media_id 去重）；0=全部 | `cmd/marginsbackfill/main.go` |
+| `cmd/marginsbackfill` | `-workers` | int | `2` | 并发处理数（1-8） | `cmd/marginsbackfill/main.go` |
 | `cmd/mediaorphan` | `-dry-run` | bool | `false` | 只统计孤儿 media 数量与字节数；不访问 R2、不删行 | `cmd/mediaorphan/main.go` |
 | `cmd/mediaorphan` | `-limit` | int | `0` | 最多处理多少行（按 created_at,id 升序）；0=全部 | `cmd/mediaorphan/main.go` |
 | `cmd/mediaorphan` | `-min-age` | duration | `24*time.Hour` | 只处理创建时间早于 now-min-age 的 media | `cmd/mediaorphan/main.go` |
@@ -333,6 +336,7 @@ sources: []
 | 0013 | `0013_message_inbox_broadcast.sql` | 消息中心改版：动态可清空、收到留言的已读游标、管理员全员图文消息。 |
 | 0014 | `0014_privacy_consent.sql` | 0014: explicit sensitive-PII consent at registration (PIPL 14/17). |
 | 0015 | `0015_pii_rotation.sql` | 0015: persistent PII key-rotation marker. cmd/piirotate writes this row in |
+| 0016 | `0016_face_margins.sql` | 0016: 黑边裁切边距（相对原图比例，0~1，v1 faces.tb/lr）。 |
 
 ## 6. make targets
 
@@ -384,6 +388,7 @@ sources: []
 | 路径 | Go package | 源码说明 |
 |---|---|---|
 | `cmd/facebackfill` | main | Command facebackfill 批量补齐迁移照片的本地人脸检测结果。 |
+| `cmd/marginsbackfill` | main | Command marginsbackfill 为已检测且有人脸几何的旧照片补齐黑边边距。 |
 | `cmd/mediaorphan` | main | Command mediaorphan deletes media rows that no feature references and their |
 | `cmd/migrate` | main | Command migrate applies embedded migrations once, outside the server |
 | `cmd/piirotate` | main | Command piirotate re-encrypts and re-hashes ID-card rows written with the |
@@ -421,5 +426,5 @@ sources: []
 | `docs/DECISIONS.md` | — |
 | `docs/PRODUCT.md` | — |
 | `docs/STATUS.md` | — |
-| `docs/runbooks/staging.md` | `deploy/**`, `.env.example`, `migrations/**`, `.github/workflows/ci.yml`, `internal/tencentface/**`, `internal/face/**`, `cmd/facebackfill/main.go`, `cmd/facebackfill/main_guard.go`, `tools/migrate_testapp.py` |
+| `docs/runbooks/staging.md` | `deploy/**`, `.env.example`, `migrations/**`, `.github/workflows/ci.yml`, `internal/tencentface/**`, `internal/face/**`, `cmd/facebackfill/main.go`, `cmd/facebackfill/main_guard.go`, `cmd/marginsbackfill/main.go`, `tools/migrate_testapp.py` |
 | `tools/README.md` | `tools/spa_minify/**`, `tools/spa_precompile/**`, `tools/spa_vendor/**`, `tools/css_split/**`, `tools/perf/**` |

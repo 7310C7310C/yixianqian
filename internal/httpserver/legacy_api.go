@@ -659,14 +659,21 @@ func legacyFaceItem(item db.ProfilePhotoFace) any {
 	if !item.Checked || item.CenterX == nil || item.CenterY == nil || item.BoxW == nil || item.BoxH == nil {
 		return nil
 	}
-	// v1 的 faces 还带 tb/lr（黑边比例）。黑边裁切尚未移植，这里返回
-	// [0,0] 表示无黑边，前端会按原图构图；不要声称与 v1 的黑边裁切一致。
+	// v1 的 faces 带 tb/lr（黑边比例）；旧照片边距列可能尚未由
+	// cmd/marginsbackfill 回填（NULL），此时按无黑边 [0,0] 兜底。
 	return map[string]any{
 		"c":   []float64{*item.CenterX, *item.CenterY},
 		"box": []float64{*item.BoxW, *item.BoxH},
-		"tb":  []float64{0, 0},
-		"lr":  []float64{0, 0},
+		"tb":  legacyMarginPair(item.MarginTop, item.MarginBottom),
+		"lr":  legacyMarginPair(item.MarginLeft, item.MarginRight),
 	}
+}
+
+func legacyMarginPair(first, second *float64) []float64 {
+	if first == nil || second == nil {
+		return []float64{0, 0}
+	}
+	return []float64{*first, *second}
 }
 
 func legacyBriefMap(p db.SocialProfile) map[string]any {

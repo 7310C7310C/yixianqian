@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/7310C7310C/yixianqian/internal/auth"
+	"github.com/7310C7310C/yixianqian/internal/db"
 	"github.com/7310C7310C/yixianqian/internal/face"
 )
 
@@ -85,10 +86,37 @@ func TestIntegrationLegacyFaceUploadAndProfile(t *testing.T) {
 		len(profile.Faces[0].Box) != 2 || math.Abs(profile.Faces[0].Box[1]-0.25) > 0.001 {
 		t.Fatalf("face item = %+v", profile.Faces[0])
 	}
-	// 黑边裁切未移植：tb/lr 固定为 0，前端按原图构图。
+	// 测试图无黑边：检测写入 0 边距，接口返回 [0,0]。
 	if len(profile.Faces[0].TB) != 2 || profile.Faces[0].TB[0] != 0 || profile.Faces[0].TB[1] != 0 ||
 		len(profile.Faces[0].LR) != 2 || profile.Faces[0].LR[0] != 0 || profile.Faces[0].LR[1] != 0 {
 		t.Fatalf("face tb/lr = %+v/%+v, want zeros", profile.Faces[0].TB, profile.Faces[0].LR)
+	}
+	var firstMediaID string
+	var marginTop, marginBottom, marginLeft, marginRight *float32
+	if err := env.pool.QueryRow(env.ctx,
+		`SELECT media_id, face_margin_top, face_margin_bottom, face_margin_left, face_margin_right
+		   FROM profile_photos WHERE user_id = $1 ORDER BY id LIMIT 1`, owner.ID).
+		Scan(&firstMediaID, &marginTop, &marginBottom, &marginLeft, &marginRight); err != nil {
+		t.Fatal(err)
+	}
+	if marginTop == nil || marginBottom == nil || marginLeft == nil || marginRight == nil {
+		t.Fatal("upload probe should persist margins (even zero) for new photos")
+	}
+	// 已存储的边距必须透出为 v1 faces.tb/lr，不再固定 0。
+	if err := env.database.SetProfilePhotoMargins(env.ctx, firstMediaID, db.ProfilePhotoMargins{
+		Top: 0.12, Bottom: 0.08, Left: 0.05, Right: 0.15,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	resp = ownerClient.get("/legacy/api/profile")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("profile status after margins = %d body=%s", resp.StatusCode, readBody(t, resp))
+	}
+	legacyJSONDecode(t, resp, &profile)
+	if len(profile.Faces) != 1 || profile.Faces[0] == nil || len(profile.Faces[0].TB) != 2 || len(profile.Faces[0].LR) != 2 ||
+		math.Abs(profile.Faces[0].TB[0]-0.12) > 0.001 || math.Abs(profile.Faces[0].TB[1]-0.08) > 0.001 ||
+		math.Abs(profile.Faces[0].LR[0]-0.05) > 0.001 || math.Abs(profile.Faces[0].LR[1]-0.15) > 0.001 {
+		t.Fatalf("stored face tb/lr = %+v", profile.Faces)
 	}
 
 	// 第二张无脸：上传成功、不写入 has_face，faces 对应位置为 null。
@@ -145,6 +173,132 @@ func TestIntegrationLegacyFaceUploadAndProfile(t *testing.T) {
 	// has_face；id_valid 仍按真实审核结果，不做 grandfather。
 	if observerProfile.IDValid {
 		t.Fatal("observer must not be grandfathered for id_valid")
+	}
+}
+
+// 上传真实带黑边图片：probe 几何 + 边距检测 + v1 人脸边界上限必须一起生效。
+func TestIntegrationLegacyFaceUploadComputesMargins(t *testing.T) {
+	env := setupProfileHTTPEnv(t)
+	owner, ownerClient := env.createUser(t, "U-FACEMARGIN", "边距用户", "active", "user")
+	cleanupHTTPUsers(t, env, owner.ID)
+	csrf := ownerClient.csrfCookie()
+
+	env.app.faceProbe = face.ProbeFunc(func(context.Context, string) (face.Result, error) {
+		return face.Result{
+			HasFace: true,
+			// 框顶 = 0.28 - 0.1 = 0.18；顶边上限 = 0.18 - 0.15*0.2 = 0.15。
+			Center: []float64{0.5, 0.28},
+			Box:    []float64{0.2, 0.2},
+			Width:  400,
+			Height: 400,
+		}, nil
+	})
+
+	img := image.NewRGBA(image.Rect(0, 0, 400, 400))
+	for y := 0; y < 400; y++ {
+		for x := 0; x < 400; x++ {
+			black := y < 100 || y >= 360 || x < 40 || x >= 360
+			c := color.RGBA{R: 255, G: 255, B: 255, A: 255}
+			if black {
+				c = color.RGBA{A: 255}
+			}
+			img.SetRGBA(x, y, c)
+		}
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 92}); err != nil {
+		t.Fatal(err)
+	}
+	resp := legacyPhotoUpload(t, ownerClient, "/legacy/api/profile/photo", csrf, "", buf.Bytes())
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("upload status = %d body=%s", resp.StatusCode, readBody(t, resp))
+	}
+	var uploaded struct {
+		OK bool `json:"ok"`
+	}
+	legacyJSONDecode(t, resp, &uploaded)
+	if !uploaded.OK {
+		t.Fatal("upload failed")
+	}
+
+	resp = ownerClient.get("/legacy/api/profile")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("profile status = %d body=%s", resp.StatusCode, readBody(t, resp))
+	}
+	var profile legacyFaceProfile
+	legacyJSONDecode(t, resp, &profile)
+	if len(profile.Faces) != 1 || profile.Faces[0] == nil || len(profile.Faces[0].TB) != 2 || len(profile.Faces[0].LR) != 2 {
+		t.Fatalf("profile faces = %+v", profile.Faces)
+	}
+	// 顶部黑边被脸框约束到 0.15；底部/左右约 0.1（JPEG 重编码边界有少量误差）。
+	if math.Abs(profile.Faces[0].TB[0]-0.15) > 0.005 || math.Abs(profile.Faces[0].TB[1]-0.1) > 0.03 {
+		t.Fatalf("face tb = %+v, want [0.15, ~0.1]", profile.Faces[0].TB)
+	}
+	if math.Abs(profile.Faces[0].LR[0]-0.1) > 0.03 || math.Abs(profile.Faces[0].LR[1]-0.1) > 0.03 {
+		t.Fatalf("face lr = %+v, want [~0.1, ~0.1]", profile.Faces[0].LR)
+	}
+}
+
+// 边距检测失败不得阻断上传：边距列保持 NULL，并进入边距回填候选供后续补齐。
+func TestIntegrationMarginDetectionFailureDoesNotBlockUpload(t *testing.T) {
+	env := setupProfileHTTPEnv(t)
+	owner, ownerClient := env.createUser(t, "U-FACENOMARGIN", "无边距用户", "active", "user")
+	cleanupHTTPUsers(t, env, owner.ID)
+	csrf := ownerClient.csrfCookie()
+
+	env.app.faceProbe = face.ProbeFunc(func(_ context.Context, imagePath string) (face.Result, error) {
+		// 删除临时文件模拟解码失败（真实 probe 不会这样做，仅用于验证失败降级）。
+		if err := os.Remove(imagePath); err != nil {
+			return face.Result{}, err
+		}
+		return face.Result{
+			HasFace: true,
+			Center:  []float64{0.5, 0.4},
+			Box:     []float64{0.2, 0.3},
+			Width:   800,
+			Height:  600,
+		}, nil
+	})
+
+	resp := legacyPhotoUpload(t, ownerClient, "/legacy/api/profile/photo", csrf, "", testJPEG(t))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("upload must succeed when margin detection fails: status=%d body=%s",
+			resp.StatusCode, readBody(t, resp))
+	}
+	var uploaded struct {
+		OK      bool `json:"ok"`
+		HasFace bool `json:"has_face"`
+	}
+	legacyJSONDecode(t, resp, &uploaded)
+	if !uploaded.OK || !uploaded.HasFace {
+		t.Fatalf("upload payload = %+v", uploaded)
+	}
+
+	var mediaID string
+	var checked bool
+	var marginTop *float32
+	if err := env.pool.QueryRow(env.ctx,
+		`SELECT media_id, face_checked, face_margin_top
+		   FROM profile_photos WHERE user_id = $1`, owner.ID).
+		Scan(&mediaID, &checked, &marginTop); err != nil {
+		t.Fatal(err)
+	}
+	if !checked || marginTop != nil {
+		t.Fatalf("checked=%v marginTop=%v, want checked=true margin=nil", checked, marginTop)
+	}
+	candidates, err := env.database.ListMarginBackfillCandidates(env.ctx, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, candidate := range candidates {
+		if candidate.MediaID == mediaID {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("failed-margin photo missing from margin backfill candidates: %+v", candidates)
 	}
 }
 

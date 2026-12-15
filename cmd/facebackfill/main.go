@@ -12,6 +12,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/signal"
 	"strings"
@@ -162,7 +163,7 @@ func run() error {
 		go func() {
 			defer wg.Done()
 			for item := range jobs {
-				hasFace, err := processPhoto(ctx, store, probe, compliance, database, tmpDir, item, cfg.MediaMaxBytes)
+				hasFace, err := processPhoto(ctx, store, probe, compliance, database, logger, tmpDir, item, cfg.MediaMaxBytes)
 				if err != nil {
 					atomic.AddInt64(&failed, 1)
 					logger.Warn("face backfill photo failed", "media_id", item.MediaID, "error", err)
@@ -204,6 +205,7 @@ func processPhoto(
 	probe face.Probe,
 	compliance face.Compliance,
 	database *db.DB,
+	logger *slog.Logger,
 	tmpDir string,
 	item db.FaceBackfillCandidate,
 	maxBytes int64,
@@ -241,12 +243,32 @@ func processPhoto(
 	if compliance != nil {
 		result = face.ApplyCompliance(result, compliance.CheckPhoto(photoCtx, item.MediaID, tmpName))
 	}
+	// 黑边边距检测失败不阻断回填：只记固定告警（不带路径/对象键），
+	// 边距列保持 NULL，下次 marginsbackfill 仍会把它当作候选重试。
+	var (
+		margins    face.Margins
+		marginsSet bool
+	)
+	if detected, err := face.DetectMarginsFromFile(tmpName); err != nil {
+		logger.Warn("face margins detect failed", "media_id", item.MediaID)
+	} else {
+		if len(result.Center) == 2 && len(result.Box) == 2 {
+			detected = face.ApplyFaceBounds(detected, result.Center, result.Box)
+		}
+		margins = detected
+		marginsSet = true
+	}
 	row := db.ProfilePhotoFace{MediaID: item.MediaID, Checked: true, HasFace: result.HasFace}
 	if len(result.Center) == 2 && len(result.Box) == 2 {
 		centerX, centerY := result.Center[0], result.Center[1]
 		boxW, boxH := result.Box[0], result.Box[1]
 		row.CenterX, row.CenterY = &centerX, &centerY
 		row.BoxW, row.BoxH = &boxW, &boxH
+	}
+	if marginsSet {
+		top, bottom, left, right := margins.Top, margins.Bottom, margins.Left, margins.Right
+		row.MarginTop, row.MarginBottom = &top, &bottom
+		row.MarginLeft, row.MarginRight = &left, &right
 	}
 	if err := database.SetProfilePhotoFace(ctx, item.MediaID, row); err != nil {
 		return false, err

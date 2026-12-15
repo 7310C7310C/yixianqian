@@ -13,6 +13,7 @@ sources:
   - internal/face/**
   - cmd/facebackfill/main.go
   - cmd/facebackfill/main_guard.go
+  - cmd/marginsbackfill/main.go
   - tools/migrate_testapp.py
 -->
 
@@ -83,8 +84,8 @@ cp -f /opt/yixianqian-next/bin/server /opt/yixianqian-next/bin/server.prev
 go build -buildvcs=false -trimpath \
   -ldflags "-X github.com/7310C7310C/yixianqian/internal/platform.Version=staging-$SHA" \
   -o /opt/yixianqian-next/bin/server.next ./cmd/server
-make ops-build                  # seed/token/facebackfill/thumbwarm/regionfix/mediaorphan → bin/
-install -m 755 bin/seed bin/token bin/facebackfill bin/thumbwarm bin/regionfix bin/mediaorphan /opt/yixianqian-next/bin/
+make ops-build                  # seed/token/facebackfill/thumbwarm/regionfix/mediaorphan/marginsbackfill → bin/
+install -m 755 bin/seed bin/token bin/facebackfill bin/thumbwarm bin/regionfix bin/mediaorphan bin/marginsbackfill /opt/yixianqian-next/bin/
 chown yxq:yxq /opt/yixianqian-next/bin/*
 chmod 755 /opt/yixianqian-next/bin/*
 
@@ -97,7 +98,7 @@ curl -sS https://next.nantou.love/healthz
 - `-buildvcs=false`：源码归 `yxq`，root build 时避免 VCS ownership 失败。
 - `staging.env` 由 systemd `EnvironmentFile` 读取（root 600）；CLI 用 `staging.cli.env`（yxq 600）。会话默认不再显式覆盖：`SESSION_TTL` 默认 10 年、`ADMIN_SESSION_TTL=0`（关闭 8h 上限）；回滚旧 binary 时保持不设置这两行即可恢复 30d/8h 默认。
 - DB migration 由 server 启动时自动套用；migration 只增不改。
-- 运维 binary（seed/token/facebackfill/thumbwarm/regionfix/mediaorphan）不随自动部署构建：需要时在源码目录跑 `make ops-build`，再把对应文件 `install` 到 `/opt/yixianqian-next/bin/`；`piirotate` 仍随部署构建（PII 轮换依赖）。
+- 运维 binary（seed/token/facebackfill/thumbwarm/regionfix/mediaorphan/marginsbackfill）不随自动部署构建：需要时在源码目录跑 `make ops-build`，再把对应文件 `install` 到 `/opt/yixianqian-next/bin/`；`piirotate` 仍随部署构建（PII 轮换依赖）。
 - 部署失败保留 `server.prev`；回滚见 §3。
 
 ## 3. 健康检查与回滚
@@ -202,6 +203,7 @@ BASE_URL=https://next.nantou.love SESSION_COOKIE=<管理员> USER_SESSION_COOKIE
 
 - 本地 YuNet 优先、Haar 回退；上传后检测、注册后补检测、`has_face` 门禁；observer 豁免 `has_face`，**不豁免身份证**。
 - staging 已安装 `/etc/cron.d/yxq-facebackfill`，每 10 分钟增量；`profile_photos.unchecked` 应为 0。
+- 黑边裁切（0016）：上传/`facebackfill` 写入 `face_margin_*`；旧照片用 `marginsbackfill` 按已存人脸几何回填（无脸无几何不参与），`faces.tb/lr` 未回填前按 `[0,0]` 兜底。
 
 ```sh
 # 未检测数量（期望 0；非 0 说明 probe/回填异常）
@@ -213,6 +215,12 @@ sudo -u yxq bash -c 'set -a; . /opt/yixianqian-next/config/staging.cli.env; set 
 
 # 单用户补测
 sudo -u yxq bash -c 'set -a; . /opt/yixianqian-next/config/staging.cli.env; set +a; /opt/yixianqian-next/bin/facebackfill -user U-0006'
+
+# 黑边边距回填（先 dry-run 看候选数；R2 对象/行已删按行忽略；日志只出计数）
+sudo -u yxq bash -c 'set -a; . /opt/yixianqian-next/config/staging.cli.env; set +a; /opt/yixianqian-next/bin/marginsbackfill -dry-run'
+sudo -u yxq bash -c 'set -a; . /opt/yixianqian-next/config/staging.cli.env; set +a; /opt/yixianqian-next/bin/marginsbackfill'
+runuser -u yxq -- psql -d yixianqian_staging -Atc \
+  "select count(*) from profile_photos where face_checked and face_margin_top is null and face_center_x is not null and face_center_y is not null and face_box_w is not null and face_box_h is not null;"
 ```
 
 **腾讯云合规（可选，默认关闭）**：
@@ -264,26 +272,18 @@ runuser -u yxq -- psql -d yixianqian_staging -Atc \
 
 ## 8. 数据迁移附录（testapp → v2）
 
-- 来源基线：users 1110、observers 4、likes 133、activities 6、signups 249、group_select 238、
-  group_result 324、onetoone_result 2972、messages 112、reports 3、suggestions 3、praise 20。
-- staging 当前：users 1111（3 个 dual-role observer 合并）、activities 6、signups 245（4 条重复 dedupe）、
-  profile_photos/media 1127 + 活动海报 1、points_ledger 129、observer_codes 24。
-- 手机号：staging 用 `1390000xxxx` 测试号；重复手机只保留一笔（优先 U-0006/较小 legacy ID），其余分配新测试号。
-  生产必须用真实手机号；缺失/重复人工处理并写报告，不能自动乱配。
+- 来源基线：users 1110、observers 4、likes 133、activities 6、signups 249、group_select 238、group_result 324、onetoone_result 2972、messages 112、reports 3、suggestions 3、praise 20。
+- staging 当前：users 1111（3 个 dual-role observer 合并）、activities 6、signups 245（4 条重复 dedupe）、profile_photos/media 1127 + 活动海报 1、points_ledger 129、observer_codes 24。
+- 手机号：staging 用 `1390000xxxx` 测试号；重复手机只保留一笔（优先 U-0006/较小 legacy ID），其余分配新测试号。生产必须用真实手机号；缺失/重复人工处理并写报告，不能自动乱配。
 - 微信：来源「微信号」写入 `users.wechat`；重复导入时已有非空值不被源值覆盖。
-- 身份证：导入只写 `id_card_last4` 与 `id_card_valid`，**不写 ciphertext/hash**；`id_card_valid=false`
-  保持原样，由用户在资料页补填 18 位；不 grandfather。存量 1 个有密文账号不回填哈希。
-- 照片映射：按 `<photos-dir>/<file_token>.<ext>` 递归匹配；缺失 token 报告并继续；`profile_photos`
-  行数 ≠ `media` 数（多行可引用同一 media），对账按 `media_id` 去重。
-- 活动海报/观察员码：`--poster-owner-legacy-id`（默认 U-0006）指定海报属主，海报文件放
-  `--photos-dir/<file_token>.<ext>`；`--runtime-data-dir` 读取 observer_codes 并按 code upsert；apply 缺海报 fatal。
+- 身份证：导入只写 `id_card_last4` 与 `id_card_valid`，**不写 ciphertext/hash**；`id_card_valid=false` 保持原样，由用户在资料页补填 18 位；不 grandfather。存量 1 个有密文账号不回填哈希。
+- 照片映射：按 `<photos-dir>/<file_token>.<ext>` 递归匹配；缺失 token 报告并继续；`profile_photos` 行数 ≠ `media` 数（多行可引用同一 media），对账按 `media_id` 去重。
+- 活动海报/观察员码：`--poster-owner-legacy-id`（默认 U-0006）指定海报属主，海报文件放 `--photos-dir/<file_token>.<ext>`；`--runtime-data-dir` 读取 observer_codes 并按 code upsert；apply 缺海报 fatal。
 - 历史原图：迁移工具上传前用 Pillow 重编码（JPEG q90/PNG）、按 EXIF/eXIf 方向 auto-orient、去元数据；
   已入库存量不批量重写，需清洗时另起一次性任务并先备份/清单。
 - 积分：`SUM(delta)` 对余额；`balance_after` 不作唯一依据；`redemptions`/`invites`/`historical_participants` 分开核对。
 - 对账报告未归档：需补逐表来源→目标笔数、checksum、抽样、照片数与大小、积分余额，并存档。
-- migration runner 会读取 `schema_migrations.name` 并与嵌入文件名比对；同一版本号但名字不同直接报错
-  （例如旧编号曾把 `id_card_hash` 记为 `0006`）。按错误提示 `dropdb`/`createdb` 重建后重跑；
-  当时 staging 从 v5 正常升级，不受影响。
+- migration runner 会读取 `schema_migrations.name` 并与嵌入文件名比对；同一版本号但名字不同直接报错（例如旧编号曾把 `id_card_hash` 记为 `0006`）。按错误提示 `dropdb`/`createdb` 重建后重跑；当时 staging 从 v5 正常升级，不受影响。
 
 ```sh
 python3 tools/migrate_testapp.py \

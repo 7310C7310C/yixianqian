@@ -118,12 +118,33 @@ func (a *App) probePhotoFace(ctx context.Context, userID int64, mediaID string) 
 		result = face.ApplyCompliance(result, verdict)
 	}
 
+	// 黑边边距检测失败不影响上传：只记固定告警并保持四列为 NULL，由
+	// cmd/marginsbackfill 后续补齐（候选查询要求 face_checked 且边距为 NULL）。
+	var (
+		margins    face.Margins
+		marginsSet bool
+	)
+	if detected, err := face.DetectMarginsFromFile(tmpName); err != nil {
+		a.log.Warn("face margins detect failed", "media_id", mediaID)
+	} else {
+		if len(result.Center) == 2 && len(result.Box) == 2 {
+			detected = face.ApplyFaceBounds(detected, result.Center, result.Box)
+		}
+		margins = detected
+		marginsSet = true
+	}
+
 	row := db.ProfilePhotoFace{MediaID: mediaID, Checked: true, HasFace: result.HasFace}
 	if len(result.Center) == 2 && len(result.Box) == 2 {
 		centerX, centerY := result.Center[0], result.Center[1]
 		boxW, boxH := result.Box[0], result.Box[1]
 		row.CenterX, row.CenterY = &centerX, &centerY
 		row.BoxW, row.BoxH = &boxW, &boxH
+	}
+	if marginsSet {
+		top, bottom, left, right := margins.Top, margins.Bottom, margins.Left, margins.Right
+		row.MarginTop, row.MarginBottom = &top, &bottom
+		row.MarginLeft, row.MarginRight = &left, &right
 	}
 	if err := a.db.SetProfilePhotoFace(probeCtx, mediaID, row); err != nil {
 		a.log.Warn("face probe result persist failed", "error", err, "media_id", mediaID)

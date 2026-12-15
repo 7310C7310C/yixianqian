@@ -66,6 +66,11 @@ func TestIntegrationProfilePhotoFace(t *testing.T) {
 	if len(faces) != 2 || faces[0].Checked {
 		t.Fatalf("initial faces = %+v", faces)
 	}
+	for _, face := range faces {
+		if face.MarginTop != nil || face.MarginBottom != nil || face.MarginLeft != nil || face.MarginRight != nil {
+			t.Fatalf("initial margins should be nil: %+v", face)
+		}
+	}
 
 	photos, err := database.ProfilePhotos(ctx, user.ID)
 	if err != nil {
@@ -115,6 +120,55 @@ func TestIntegrationProfilePhotoFace(t *testing.T) {
 		detected.BoxH == nil || math.Abs(*detected.BoxH-0.3) > 0.001 {
 		t.Fatalf("face geometry = %+v", detected)
 	}
+	if detected.MarginTop != nil || detected.MarginBottom != nil ||
+		detected.MarginLeft != nil || detected.MarginRight != nil {
+		t.Fatalf("margins should still be nil before backfill: %+v", detected)
+	}
+
+	// 已检测出几何但 face_margin_top 为 NULL 的媒体是边距回填候选；
+	// 无脸（无几何）的 otherID 不进入候选。
+	marginCandidates, err := database.ListMarginBackfillCandidates(ctx, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(marginCandidates) != 1 {
+		t.Fatalf("margin candidates = %+v", marginCandidates)
+	}
+	candidate := marginCandidates[0]
+	if candidate.MediaID != coverID || candidate.ObjectKey == "" ||
+		candidate.ContentType != "image/jpeg" || candidate.UserID != user.ID ||
+		candidate.LegacyUserID != *user.LegacyUserID {
+		t.Fatalf("margin candidate = %+v", candidate)
+	}
+	if math.Abs(candidate.CenterX-0.5) > 0.001 || math.Abs(candidate.CenterY-0.4) > 0.001 ||
+		math.Abs(candidate.BoxW-0.2) > 0.001 || math.Abs(candidate.BoxH-0.3) > 0.001 {
+		t.Fatalf("margin candidate geometry = %+v", candidate)
+	}
+
+	if err := database.SetProfilePhotoMargins(ctx, coverID, ProfilePhotoMargins{
+		Top: 0.12, Bottom: 0.08, Left: 0.05, Right: 0.15,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.SetProfilePhotoMargins(ctx, "missing-media", ProfilePhotoMargins{Top: 0.1}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing media margins error = %v, want ErrNotFound", err)
+	}
+
+	faces, err = database.FaceCentersForProfile(ctx, user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, face := range faces {
+		if face.MediaID != coverID {
+			continue
+		}
+		if face.MarginTop == nil || math.Abs(*face.MarginTop-0.12) > 0.001 ||
+			face.MarginBottom == nil || math.Abs(*face.MarginBottom-0.08) > 0.001 ||
+			face.MarginLeft == nil || math.Abs(*face.MarginLeft-0.05) > 0.001 ||
+			face.MarginRight == nil || math.Abs(*face.MarginRight-0.15) > 0.001 {
+			t.Fatalf("stored margins = %+v", face)
+		}
+	}
 
 	batch, err := database.FaceCentersForProfiles(ctx, []int64{user.ID})
 	if err != nil {
@@ -122,6 +176,18 @@ func TestIntegrationProfilePhotoFace(t *testing.T) {
 	}
 	if len(batch[user.ID]) != 2 {
 		t.Fatalf("batch faces = %+v", batch)
+	}
+	for _, face := range batch[user.ID] {
+		if face.MediaID == coverID && (face.MarginTop == nil || math.Abs(*face.MarginTop-0.12) > 0.001) {
+			t.Fatalf("batch margins = %+v", face)
+		}
+	}
+	marginCandidates, err = database.ListMarginBackfillCandidates(ctx, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(marginCandidates) != 0 {
+		t.Fatalf("margin candidates after backfill = %+v", marginCandidates)
 	}
 
 	candidates, err := database.ListFaceBackfillCandidates(ctx, 0, false, *user.LegacyUserID)
@@ -199,26 +265,51 @@ func TestIntegrationFaceBackfillSharedMediaDedupe(t *testing.T) {
 		t.Fatalf("shared media all candidates = %d, want 1", got)
 	}
 
-	// 一次检测结果必须落到全部 20 行。
+	// 一次检测结果必须落到全部 20 行（含四个边距列）。
 	if err := database.SetProfilePhotoFace(ctx, shared.ID, ProfilePhotoFace{
 		Checked: true, HasFace: true,
 		CenterX: floatPtr(0.5), CenterY: floatPtr(0.4),
 		BoxW: floatPtr(0.2), BoxH: floatPtr(0.3),
+		MarginTop: floatPtr(0.1), MarginBottom: floatPtr(0.2),
+		MarginLeft: floatPtr(0.05), MarginRight: floatPtr(0.15),
 	}); err != nil {
 		t.Fatal(err)
 	}
-	var total, checked, withFace int
+	var total, checked, withFace, withMargins int
 	if err := database.pool.QueryRow(ctx,
 		`SELECT count(*),
 		        count(*) FILTER (WHERE face_checked),
-		        count(*) FILTER (WHERE has_face)
+		        count(*) FILTER (WHERE has_face),
+		        count(*) FILTER (WHERE face_margin_top IS NOT NULL
+		                           AND face_margin_bottom IS NOT NULL
+		                           AND face_margin_left IS NOT NULL
+		                           AND face_margin_right IS NOT NULL)
 		   FROM profile_photos WHERE media_id = $1`, shared.ID).
-		Scan(&total, &checked, &withFace); err != nil {
+		Scan(&total, &checked, &withFace, &withMargins); err != nil {
 		t.Fatal(err)
 	}
-	if total != clones || checked != clones || withFace != clones {
-		t.Fatalf("shared rows total=%d checked=%d has_face=%d, want %d/%d/%d",
-			total, checked, withFace, clones, clones, clones)
+	if total != clones || checked != clones || withFace != clones || withMargins != clones {
+		t.Fatalf("shared rows total=%d checked=%d has_face=%d margins=%d, want %d/%d/%d/%d",
+			total, checked, withFace, withMargins, clones, clones, clones, clones)
+	}
+	// SetProfilePhotoMargins 只更新边距列，并覆盖所有共享同一 media 的行。
+	if err := database.SetProfilePhotoMargins(ctx, shared.ID, ProfilePhotoMargins{
+		Top: 0.11, Bottom: 0.12, Left: 0.13, Right: 0.14,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var updatedMargins int
+	if err := database.pool.QueryRow(ctx,
+		`SELECT count(*) FROM profile_photos
+		  WHERE media_id = $1
+		    AND abs(face_margin_top - 0.11) < 0.001
+		    AND abs(face_margin_bottom - 0.12) < 0.001
+		    AND abs(face_margin_left - 0.13) < 0.001
+		    AND abs(face_margin_right - 0.14) < 0.001`, shared.ID).Scan(&updatedMargins); err != nil {
+		t.Fatal(err)
+	}
+	if updatedMargins != clones {
+		t.Fatalf("shared rows with updated margins = %d, want %d", updatedMargins, clones)
 	}
 	if has, err := database.ProfileHasFace(ctx, cloneUsers[0]); err != nil || !has {
 		t.Fatalf("clone ProfileHasFace = %v err=%v, want true", has, err)
