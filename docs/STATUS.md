@@ -69,9 +69,7 @@ M6 进入条件：上述验收项完成，`docs/PRODUCT.md` 有证据地签核�
 - **真机与性能**：首屏遮挡已改为 hero 在 App 骨架挂载后立即交接（不再等 5–6s）；iOS/Android/微信、Via/Kiwi/荣耀真机、旧设备宽度、首屏/图片性能仍未完成 PM 复验。
 - **运维演练**：2026-11-07 已完成 staging 备份/还原核对与旧 binary 副本回滚演练
   （轮换后按 runbook 禁止回滚 pre-split binary）；安全终审 Reviewer PASS，生产 cutover 仍需 PM 批准。
-- **E2E**：仍缺一条覆盖「登录→卡片→喜欢→留言→活动→分组→结果→麦穗」的单一
-  Playwright 主链；现有 `tools/browser/app_integration_smoke.py` 覆盖登录/改密/
-  内嵌管理台/SSE/留言串，但不等同全链。
+- **E2E**：HTTP 整合主链已补（`TestIntegrationMainChainHTTP`：登录→卡片→喜欢→留言→活动报名→分组志愿/管理员分组→结果→麦穗调整/兑换）；仍缺单一 Playwright UI 主链；现有 `tools/browser/app_integration_smoke.py` 覆盖登录/改密/内嵌管理台/SSE/留言串。
 - **人脸照片缺口**：部分 active 普通用户没有 `has_face=true` 照片；可通过资料页上传修复，不是死锁。
 - **内容合规历史照片**：`facebackfill` 默认不调用腾讯；历史照片未按新规则重判，
   如需纠正必须显式 `TENCENT_FACE_BACKFILL=true` 短时回填（按次计费）。
