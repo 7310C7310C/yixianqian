@@ -12,7 +12,7 @@ sources:
 
 ## 技术栈
 
-- 后端：Go 模块化单体
+- 后端：Go 1.25 模块化单体
 - 数据库：PostgreSQL
 - 用户端：Vue 3 + Vant SPA
 - 管理台：Go 服务端渲染，经用户端同源 iframe 使用；活动管理复用原生 SPA
