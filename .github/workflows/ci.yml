@@ -27,7 +27,7 @@ jobs:
         with:
           # 完整历史：与本地/文档类检查的仓库视图保持一致，便于复现。
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - uses: actions/setup-go@v5
