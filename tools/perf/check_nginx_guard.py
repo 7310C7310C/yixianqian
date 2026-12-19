@@ -471,6 +471,11 @@ def validate(root: Path) -> list[tuple[str, callable]]:
         require_hsts = [d for d in directives(loc, "add_header") if d.args and d.args[0] == "Strict-Transport-Security"]
         if not require_hsts:
             raise GuardError("/static/ 覆盖 add_header 后缺少 HSTS")
+        if not any(d.args and d.args[0] == "Vary" for d in directives(loc, "add_header")):
+            raise GuardError("/static/ 缺少单条 Vary: Accept-Encoding add_header")
+        if not any(d.args and d.args[0] == "Vary" for d in directives(loc, "proxy_hide_header")):
+            raise GuardError("/static/ 缺少 proxy_hide_header Vary（去重上游重复 Vary）")
+        require_direct(loc, "proxy_ignore_headers", "Vary")
     add("静态边缘缓存", static_cache)
 
     def home_cache() -> None:
@@ -481,6 +486,7 @@ def validate(root: Path) -> list[tuple[str, callable]]:
         require_direct(loc, "proxy_no_cache", "$cookie_yxq_session")
         require_empty_header(loc, "Accept-Encoding")
         require_direct(loc, "proxy_cache_valid", "200", "15s")
+        require_direct(loc, "proxy_ignore_headers", "Vary")
         require_direct(loc, "proxy_cache_lock", "on")
         require_direct(loc, "proxy_ssl_session_reuse", "on")
         require_direct(loc, "proxy_http_version", "1.1")
@@ -555,7 +561,7 @@ def self_test(root: Path) -> int:
         ("keepalive 由 64 改 32", EDGE_FILE, "keepalive 64;", "keepalive 32;", "边缘 upstream keepalive"),
         ("删除静态 proxy_cache", SNIPPET_FILE, "proxy_cache yxqstatic;", "", "静态边缘缓存"),
         ("删除缓存 key 编码维度", SNIPPET_FILE, "proxy_cache_key \"$scheme$host$request_uri$yxq_static_enc\";", "proxy_cache_key \"$scheme$host$request_uri\";", "静态边缘缓存"),
-        ("静态删 proxy_http_version", SNIPPET_FILE, 'proxy_set_header Connection "";\n\n    proxy_hide_header Strict-Transport-Security;\n    proxy_http_version 1.1;', 'proxy_set_header Connection "";\n\n    proxy_hide_header Strict-Transport-Security;', "静态边缘缓存"),
+        ("静态删 proxy_http_version", SNIPPET_FILE, '    proxy_hide_header Vary;\n    proxy_ignore_headers Vary;\n    proxy_http_version 1.1;', '    proxy_hide_header Vary;\n    proxy_ignore_headers Vary;', "静态边缘缓存"),
         ("删除 TLS ticket", EDGE_FILE, "ssl_session_tickets on;", "", "边缘 TLS"),
         ("ssl_session_cache 改 none", EDGE_FILE, "ssl_session_cache shared:YXQNEXT:20m;", "ssl_session_cache none;", "边缘 TLS"),
         ("proxy_ssl_session_reuse 改 off", EDGE_FILE, "proxy_ssl_session_reuse on;", "proxy_ssl_session_reuse off;", "边缘 proxy_ssl_session_reuse"),

@@ -148,8 +148,8 @@ class NginxGuardTests(unittest.TestCase):
     def test_static_without_http11_is_red(self) -> None:
         failed = self.mutate(
             "snippets/relay-next-proxy.conf",
-            'proxy_set_header Connection "";\n\n    proxy_hide_header Strict-Transport-Security;\n    proxy_http_version 1.1;',
-            'proxy_set_header Connection "";\n\n    proxy_hide_header Strict-Transport-Security;',
+            "    proxy_hide_header Vary;\n    proxy_ignore_headers Vary;\n    proxy_http_version 1.1;",
+            "    proxy_hide_header Vary;\n    proxy_ignore_headers Vary;",
         )
         self.assertTrue(any("静态边缘缓存" in label for label, _ in failed), failed)
 

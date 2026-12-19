@@ -63,7 +63,7 @@ make ci
 ## 3. 性能护栏
 
 ```sh
-make perf-budget          # 静态预算 + 21 项 nginx 断言（CI/prepush）
+make perf-budget          # 静态预算 + 21 项 nginx 断言（含单条 Vary 去重；CI/prepush）
 make perf-guard-test      # 31 个自测：合成超限/删除 nginx 指令必红
 make perf-bench PERF_SOURCE=edge PERF_N=10 PERF_WARMUP=3
 make perf-lcp PERF_LCP_RUNS=3   # 需 BASE_URL + SESSION_COOKIE + Playwright
