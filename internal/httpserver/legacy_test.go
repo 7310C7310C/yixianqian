@@ -186,18 +186,57 @@ func TestLegacyAppServesHTMLForSignedInUser(t *testing.T) {
 	if !strings.Contains(body, `<base href="/static/legacy/">`) {
 		t.Fatal("served body is not the legacy SPA")
 	}
+	if strings.Contains(body, "<!--YXQ_APP_TEMPLATE_START-->") ||
+		strings.Contains(body, `v-if="updateReady`) {
+		t.Fatal("served shell still ships the build-time in-DOM template")
+	}
+	if !strings.Contains(body, `<div id="app" v-cloak></div>`) {
+		t.Fatal("served shell is missing the empty #app mount container")
+	}
+	policy := rec.Header().Get("Content-Security-Policy")
+	if strings.Contains(policy, "script-src 'self' 'unsafe-inline'") {
+		t.Fatalf("shell CSP still allows unsafe-inline scripts: %s", policy)
+	}
+	if !strings.Contains(policy, "script-src 'self' 'sha256-") {
+		t.Fatalf("shell CSP is missing inline script hashes: %s", policy)
+	}
 	if rec.Header().Values("Set-Cookie") == nil {
 		t.Fatal("legacy page did not issue a CSRF cookie")
+	}
+}
+
+func TestAPICSRFIssuesSignedCookieToken(t *testing.T) {
+	app, err := New(testConfig(), nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/csrf", nil)
+	app.handleAPICSRF(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("cache-control = %q", got)
+	}
+	if rec.Header().Values("Set-Cookie") == nil {
+		t.Fatal("/api/csrf did not set the CSRF cookie")
+	}
+	if !strings.Contains(rec.Body.String(), `"csrf_token":"`) {
+		t.Fatalf("body = %q", rec.Body.String())
 	}
 }
 
 func TestSecurityPolicyRelaxesLegacySPAOnly(t *testing.T) {
 	for _, path := range []string{"/", "/app"} {
 		policy := securityPolicy(path)
-		for _, want := range []string{"script-src 'self' 'unsafe-inline'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:", "base-uri 'self'"} {
+		for _, want := range []string{"script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:", "base-uri 'self'"} {
 			if !strings.Contains(policy, want) {
 				t.Fatalf("%s policy missing %q: %s", path, want, policy)
 			}
+		}
+		if strings.Contains(policy, "script-src 'self' 'unsafe-inline'") {
+			t.Fatalf("%s script-src still allows unsafe-inline: %s", path, policy)
 		}
 	}
 	strict := securityPolicy("/cards")

@@ -38,7 +38,19 @@ MARKERS = (
     b"__ASSET_VERSION_VALUE__",
     b"__ASSET_URL_VERSION__",
     b"<!--YXQ_CRITICAL_CSS-->",
+    b"<!--YXQ_APP_TEMPLATE_START-->",
+    b"<!--YXQ_APP_TEMPLATE_END-->",
 )
+TEMPLATE_START = b"<!--YXQ_APP_TEMPLATE_START-->"
+TEMPLATE_END = b"<!--YXQ_APP_TEMPLATE_END-->"
+EMPTY_APP = b'<div id="app" v-cloak></div>'
+
+
+def strip_app_template(body: bytes) -> bytes:
+    """The server removes the build-time in-DOM template from the served shell."""
+    start = body.index(TEMPLATE_START)
+    end = body.index(TEMPLATE_END, start) + len(TEMPLATE_END)
+    return body[:start] + EMPTY_APP + body[end:]
 
 
 class GuardError(RuntimeError):
@@ -71,7 +83,8 @@ def shell_gzip(root: Path, bootstrap_allowance: int) -> int:
     if missing:
         raise GuardError("壳模板缺少占位符：" + ", ".join(missing))
     version = asset_version(root).encode()
-    body = index.replace(b"__YXQ_AUTHENTICATED__=false;", b"__YXQ_AUTHENTICATED__=true;", 1)
+    body = strip_app_template(index)
+    body = body.replace(b"__YXQ_AUTHENTICATED__=false;", b"__YXQ_AUTHENTICATED__=true;", 1)
     # 固定占位版本长度，保证预算可复现（实际版本只差几个字节）。
     body = body.replace(b"__YXQ_VERSION_VALUE__", b"staging-6b1fb23", 1)
     body = body.replace(b"__ASSET_VERSION_VALUE__", version)

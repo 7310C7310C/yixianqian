@@ -89,6 +89,26 @@
   var loginNoticeBox = document.querySelector('[data-login-notice-box]');
   var loginBody = document.body;
 
+  // The landing HTML is public/cacheable and no longer embeds a per-user CSRF
+  // token (nor sets a CSRF cookie). Fetch the signed double-submit token from
+  // /api/csrf and fill the login form before it submits.
+  var csrfRequest = null;
+  function fillCSRF() {
+    if (csrfRequest) return csrfRequest;
+    csrfRequest = fetch('/api/csrf', {credentials: 'same-origin', cache: 'no-store'})
+      .then(function (response) {
+        if (!response.ok) throw new Error('csrf ' + response.status);
+        return response.json();
+      })
+      .then(function (data) {
+        if (!data || !data.csrf_token) throw new Error('csrf missing');
+        var inputs = document.querySelectorAll('input[name="csrf_token"]');
+        for (var i = 0; i < inputs.length; i++) inputs[i].value = data.csrf_token;
+      })
+      .catch(function () { csrfRequest = null; });
+    return csrfRequest;
+  }
+
   function setLoginBox(box, text) {
     if (!box) return;
     box.textContent = text || '';
@@ -182,12 +202,31 @@
     document.addEventListener('keydown', function (event) {
       if (event.key === 'Escape' && !loginModal.hidden) closeLogin();
     });
+    var loginForm = document.querySelector('[data-login-form]');
+    if (loginForm) {
+      loginForm.addEventListener('submit', function (event) {
+        var input = loginForm.querySelector('input[name="csrf_token"]');
+        if (!input || input.value) return;
+        event.preventDefault();
+        fillCSRF().then(function () {
+          if (!input.value) {
+            // Token fetch failed (e.g. edge 5xx): submit natively so the server
+            // returns its fixed csrf-expired error instead of a silent no-op.
+            HTMLFormElement.prototype.submit.call(loginForm);
+            return;
+          }
+          if (typeof loginForm.requestSubmit === 'function') loginForm.requestSubmit();
+          else HTMLFormElement.prototype.submit.call(loginForm);
+        });
+      });
+    }
     if (loginBody && loginBody.classList.contains('login-open')) openLogin(false);
   }
 
   function start() {
     fill(document);
     initLogin();
+    fillCSRF();
     scheduleSpaPrefetch();
   }
 

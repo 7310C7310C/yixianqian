@@ -47,9 +47,11 @@ func (a *App) withSecurityHeaders(next http.Handler) http.Handler {
 	})
 }
 
-// securityPolicy relaxes inline script/style and eval only for the bundled v1
-// SPA, whose Vue global build compiles in-DOM templates with new Function.
-// base-uri must allow its <base> tag; every other route keeps the strict policy.
+// securityPolicy keeps script-src strict ('self') everywhere; the bundled v1
+// SPA's static inline scripts are allowed per response by sha256 hashes
+// (addInlineScriptHashes) in serveLegacyApp. style-src keeps 'unsafe-inline'
+// on the SPA shell because Vue/Vant bind dynamic style attributes; every other
+// route keeps the strict policy. base-uri must allow the shell's <base> tag.
 func securityPolicy(path string) string {
 	return securityPolicyWithQuery(path, nil)
 }
@@ -68,7 +70,7 @@ func securityPolicyForPath(path, frameAncestors string) string {
 	if path == "/" || path == "/app" {
 		return "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors " + frameAncestors + "; " +
 			"img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; " +
-			"script-src 'self' 'unsafe-inline'; object-src 'none'"
+			"script-src 'self'; object-src 'none'"
 	}
 	// /register creates blob: previews for selected photos; every other
 	// scan-safe page keeps the stricter data:-only image policy.

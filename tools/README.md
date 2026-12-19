@@ -21,9 +21,9 @@ sources:
 | 源 | 生成物 | 工具 |
 |---|---|---|
 | `web/static/legacy/app.js` | `app.min.js` + manifest | `tools/spa_minify` |
-| `index.html` + `pages/*.html` | `app.render.js` + `pages/*.render.js` + manifest | `tools/spa_precompile` |
+| `index.html`（`#app` 模板仅构建期使用，服务端剥离）+ `pages/*.html` | `app.render.js` + `pages/*.render.js` + manifest | `tools/spa_precompile` |
 | Vant 4.8.7 | `lib/vant.subset.min.{js,css}` | `tools/spa_vendor` |
-| `app.css` | `app.critical.css` | `tools/css_split` |
+| `app.css` | `app.critical.css`（壳以 `media=print data-async-css` 异步加载） | `tools/css_split` |
 | `web/static/**` | 内容哈希 → `asset_version_generated.go`；文本资源 → `.gz`（提交）+ `.br`（构建生成、不提交） | `tools/assetversion` + `make static-gzip` + `make static-brotli` |
 
 改完静态源的固定顺序：
@@ -63,8 +63,8 @@ make ci
 ## 3. 性能护栏
 
 ```sh
-make perf-budget          # 静态预算 + 19 项 nginx 断言（CI/prepush）
-make perf-guard-test      # 28 个自测：合成超限/删除 nginx 指令必红
+make perf-budget          # 静态预算 + 21 项 nginx 断言（CI/prepush）
+make perf-guard-test      # 31 个自测：合成超限/删除 nginx 指令必红
 make perf-bench PERF_SOURCE=edge PERF_N=10 PERF_WARMUP=3
 make perf-lcp PERF_LCP_RUNS=3   # 需 BASE_URL + SESSION_COOKIE + Playwright
 ```

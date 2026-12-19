@@ -15,14 +15,49 @@ func (a *App) render(w http.ResponseWriter, r *http.Request, status int, page st
 	if data.FeishuURL == "" {
 		data.FeishuURL = publicFeishuAppURL
 	}
-	data.CSRFToken = a.ensureCSRF(w, r)
+	if data.PublicLanding {
+		if css, js, err := loadLandingInlineAssets(); err == nil {
+			data.LandingCSS, data.LandingJS = css, js
+		} else {
+			a.logger(r).Warn("load landing inline assets failed", "error", err)
+		}
+		// The anonymous landing page is cacheable at the edge (s-maxage=15) but
+		// browsers must revalidate every time (max-age=0) so a tab logged in
+		// later never reuses cached anonymous HTML from the same context.
+		// Its login form fetches the per-user CSRF token from /api/csrf instead
+		// of embedding it in the HTML. POST re-renders and responses that set
+		// cookies (invalid session cleared by withSession) stay no-store.
+		// (No Vary: Cookie: max-age=0 is what fixes browser reuse; Vary would
+		// fragment the edge cache by each visitor's yxq_csrf cookie.)
+		cacheable := (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
+			len(w.Header().Values("Set-Cookie")) == 0
+		if cacheable {
+			// max-age=0 forces browser revalidation after login; s-maxage keeps
+			// the 15s edge micro-cache. No Vary: Cookie so nginx's shared cache
+			// is not fragmented by the per-user yxq_csrf cookie.
+			w.Header().Set("Cache-Control", "public, max-age=0, s-maxage=15")
+		} else {
+			w.Header().Set("Cache-Control", "no-store")
+		}
+	} else {
+		data.CSRFToken = a.ensureCSRF(w, r)
+		w.Header().Set("Cache-Control", "no-store")
+	}
 	body := a.renderPage(w, page, data)
 	if body == nil {
 		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
+	if data.PublicLanding {
+		// /login POST error pages re-render the landing template; use the same
+		// public policy (style-src allows the inlined CSS) and add the inline
+		// script hashes for the inlined home.js.
+		policy := securityPolicyForPath("/", "'none'")
+		w.Header().Set("Content-Security-Policy", addInlineScriptHashes(policy, inlineScriptHashes(body)))
+	} else if hashes := inlineScriptHashes(body); len(hashes) > 0 {
+		w.Header().Set("Content-Security-Policy", addInlineScriptHashes(w.Header().Get("Content-Security-Policy"), hashes))
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	if _, err := w.Write(body); err != nil {
 		a.logger(r).Debug("write html response failed", "error", err)

@@ -41,6 +41,8 @@ MISSING_GRACE=${YXQ_MISSING_GRACE:-3600}
 REQUIRED_JOBS=${YXQ_REQUIRED_JOBS:-lint-build unit integration}
 REQUIRE_DOCS=${YXQ_REQUIRE_DOCS:-1}
 REQUIRE_REVIEW=${YXQ_REQUIRE_REVIEW:-1}
+PUBLIC_BASE_URL=${YXQ_PUBLIC_BASE_URL:-https://next.nantou.love}
+WARM_TIMEOUT=${YXQ_WARM_TIMEOUT:-6}
 GH_BIN=${YXQ_GH_BIN:-gh}
 LOG_MAX_BYTES=${YXQ_LOG_MAX_BYTES:-20971520}
 GO_BIN=${YXQ_GO_BIN:-go}
@@ -171,6 +173,46 @@ try:
 except Exception:
     raise SystemExit(1)
 print(d.get("version",""), d.get("status",""))' <<<"$body"
+}
+
+# 部署后预热 HK 边缘缓存。assetVersion 每次部署变化，新版本资源在首位访客
+# 到达前是边缘 MISS（跨洋回源 200-355ms，偶发 upstream timeout）。这里在健康
+# 检查通过后用公网入口把关键静态资源（br+gzip 两种变体）各拉一遍；失败不阻断
+# 部署（缓存会由后续真实请求填充），只写日志。
+warm_edge_cache() {
+  local av base path enc ok=0 fail=0 deadline
+  deadline=$((SECONDS + 30))
+  av=$(sed -n 's/^const assetVersion = "\([0-9a-f]*\)"$/\1/p' "$SRC/internal/httpserver/asset_version_generated.go" 2>/dev/null | head -1 || true)
+  if [[ -z $av ]]; then
+    log "边缘预热跳过：未读取 assetVersion"
+    return 0
+  fi
+  base=${PUBLIC_BASE_URL%/}
+  local paths=(
+    /static/home.js /static/home.css /static/register.css
+    /static/legacy/app.css /static/legacy/lib/vant.min.css
+    /static/legacy/lib/vue.global.prod.js /static/legacy/app.render.js /static/legacy/app.min.js
+    /static/legacy/lib/vant.min.js
+    /static/legacy/pages/likes.render.js /static/legacy/pages/home.render.js
+    /static/legacy/pages/profile.render.js /static/legacy/pages/detail.render.js
+    /static/legacy/pages/group.render.js
+  )
+  for path in "${paths[@]}"; do
+    for enc in br gzip; do
+      if (( SECONDS >= deadline )); then
+        fail=$((fail + 1))
+        continue
+      fi
+      if curl -fsS --max-time "$WARM_TIMEOUT" -H "Accept-Encoding: $enc" \
+        -o /dev/null "$base$path?v=$av" 2>/dev/null; then
+        ok=$((ok + 1))
+      else
+        fail=$((fail + 1))
+      fi
+    done
+  done
+  log "边缘预热完成：ok=$ok fail=$fail assetVersion=$av"
+  return 0
 }
 
 # 等待 healthz 版本等于 $1；可选第二参数为期望 status（默认 ok）。
@@ -908,6 +950,7 @@ main() {
   rm -f "$PII_ROTATING_FILE" 2>/dev/null || true
   write_marker "$REMOTE"
   clear_failure
+  warm_edge_cache || true
   log "部署成功：$SHORT（version=$VERSION，healthz ok）"
   exit 0
 }

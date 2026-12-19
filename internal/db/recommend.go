@@ -20,8 +20,9 @@ type GenerateRecommendationsResult struct {
 	Week    string
 	Viewers int
 	Entries int
-	Rotated bool // 是否跨周（本周第一次生成）
-	Changed bool // 是否真的重写了名单
+	Pruned  int64 // 归档并移出热表的旧周行数
+	Rotated bool  // 是否跨周（本周第一次生成）
+	Changed bool  // 是否真的重写了名单
 }
 
 // recommendationRow 是一行待写入/已存在的推荐位。
@@ -140,6 +141,13 @@ func (d *DB) GenerateWeeklyRecommendations(ctx context.Context, now time.Time) (
 	for _, rows := range next {
 		result.Entries += len(rows)
 	}
+	// 保留当前周 + 上一周；更早的周先复制到归档表再从热表删除，避免
+	// weekly_recommendations 每週净增 ~1.6MB / 7,777 行（staging 7 周已 11MB）。
+	if pruned, pruneErr := pruneWeeklyRecommendations(ctx, tx, now); pruneErr != nil {
+		return result, pruneErr
+	} else {
+		result.Pruned = pruned
+	}
 	if sameRecommendationRows(currentRows, next) {
 		if err := tx.Commit(ctx); err != nil {
 			return result, fmt.Errorf("db: commit weekly recommendations: %w", err)
@@ -154,6 +162,30 @@ func (d *DB) GenerateWeeklyRecommendations(ctx context.Context, now time.Time) (
 	}
 	result.Changed = true
 	return result, nil
+}
+
+// pruneWeeklyRecommendations moves weeks older than the previous ISO week into
+// weekly_recommendations_archive, then deletes them from the hot table. The
+// previous week stays because rotation reads its algorithm slots; the current
+// week stays for display. Rows are derived data, so archiving keeps history for
+// audits without keeping it in the queried table.
+func pruneWeeklyRecommendations(ctx context.Context, tx pgx.Tx, now time.Time) (int64, error) {
+	cutoff := WeekKey(InSocialTZ(now).AddDate(0, 0, -7))
+	tag, err := tx.Exec(ctx, `
+		WITH moved AS (
+		  DELETE FROM weekly_recommendations
+		   WHERE week < $1
+		  RETURNING week, user_id, position, target_user_id, pinned_by_user_id, created_at
+		)
+		INSERT INTO weekly_recommendations_archive
+		    (week, user_id, position, target_user_id, pinned_by_user_id, created_at)
+		SELECT week, user_id, position, target_user_id, pinned_by_user_id, created_at
+		  FROM moved
+		ON CONFLICT (week, user_id, position) DO NOTHING`, cutoff)
+	if err != nil {
+		return 0, fmt.Errorf("db: prune weekly recommendations: %w", err)
+	}
+	return tag.RowsAffected(), nil
 }
 
 func loadRecommendUsers(ctx context.Context, tx pgx.Tx) ([]recommendUser, error) {

@@ -88,9 +88,9 @@ def check(root: Path) -> list[str]:
         if "app.css" not in line or 'rel="stylesheet"' not in line:
             continue
         in_noscript = line.strip().startswith("<noscript>")
-        async_ok = 'media="print"' in line and "onload=" in line
+        async_ok = 'media="print"' in line and ("data-async-css" in line or "onload=" in line)
         if not async_ok and not in_noscript:
-            errors.append("壳不得把 app.css 当渲染阻塞样式加载（需 media=print onload 或 noscript）")
+            errors.append("壳不得把 app.css 当渲染阻塞样式加载（需 media=print data-async-css 或 noscript）")
             break
     if manifest["critical"]["gzip_bytes"] > MAX_GZIP:
         errors.append("manifest gzip 超预算")

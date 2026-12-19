@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"path"
 	"strings"
+	"sync"
 
 	"github.com/7310C7310C/yixianqian/internal/db"
 	webassets "github.com/7310C7310C/yixianqian/web"
@@ -60,6 +61,44 @@ type PageData struct {
 	// FeishuURL 是飞书版入口；render 会为所有页面填入默认值，模板无需区分
 	// GET/POST 渲染路径。
 	FeishuURL string
+	// LandingCSS / LandingJS are the inlined ASCII-only landing styles and
+	// copy-injection script. Public landing pages no longer make three extra
+	// cross-ocean requests for home.css/register.css/home.js.
+	LandingCSS template.CSS
+	LandingJS  template.JS
+}
+
+var (
+	landingInlineOnce sync.Once
+	landingInlineCSS  template.CSS
+	landingInlineJS   template.JS
+	landingInlineErr  error
+)
+
+// loadLandingInlineAssets returns home.css + register.css + home.js joined for
+// inline embedding on the anonymous landing page. All three are ASCII-only
+// (home.js uses \uXXXX escapes), so the scan-resistance contract is unchanged.
+func loadLandingInlineAssets() (template.CSS, template.JS, error) {
+	landingInlineOnce.Do(func() {
+		var css bytes.Buffer
+		for _, name := range []string{"static/home.css", "static/register.css"} {
+			data, err := fs.ReadFile(webassets.FS, name)
+			if err != nil {
+				landingInlineErr = fmt.Errorf("read %s: %w", name, err)
+				return
+			}
+			css.Write(data)
+			css.WriteByte('\n')
+		}
+		js, err := fs.ReadFile(webassets.FS, "static/home.js")
+		if err != nil {
+			landingInlineErr = fmt.Errorf("read static/home.js: %w", err)
+			return
+		}
+		landingInlineCSS = template.CSS(css.String())
+		landingInlineJS = template.JS(js)
+	})
+	return landingInlineCSS, landingInlineJS, landingInlineErr
 }
 
 // Templates holds one cloned template set per page so each page can define its

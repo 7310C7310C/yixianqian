@@ -209,6 +209,10 @@ def location_path(node: Directive) -> str:
     return node.args[-1] if node.args else ""
 
 
+def is_exact_location(node: Directive) -> bool:
+    return node.name == "location" and len(node.args) == 2 and node.args[0] == "="
+
+
 def find_location(server: Directive, path: str) -> Directive:
     return find_location_in(server.children, path)
 
@@ -218,6 +222,13 @@ def find_location_in(nodes: list[Directive], path: str) -> Directive:
         if node.name == "location" and location_path(node) == path:
             return node
     raise GuardError(f"缺少 location {path}")
+
+
+def find_exact_location(nodes: list[Directive], path: str) -> Directive:
+    for node in nodes:
+        if is_exact_location(node) and location_path(node) == path:
+            return node
+    raise GuardError(f"缺少 location = {path}")
 
 
 def require_header(node: Directive, header: str, *expected: str) -> None:
@@ -280,6 +291,8 @@ def expect_hsts(server: Directive) -> None:
         raise GuardError("缺少 HSTS add_header")
     if not any("max-age=" in " ".join(d.args) for d in found):
         raise GuardError("HSTS 缺少 max-age")
+    if not any("includeSubDomains" in " ".join(d.args) for d in found):
+        raise GuardError("HSTS 缺少 includeSubDomains")
 
 
 def expect_no_buffering_outside_sse(tree: dict[str, list[Directive]]) -> None:
@@ -323,9 +336,11 @@ def expect_no_api_cache(tree: dict[str, list[Directive]]) -> None:
             zone = cache.args[0] if cache.args else ""
             if path == STATIC_PATH and zone == "yxqstatic":
                 continue
+            if is_exact_location(node) and path == "/" and zone == "yxqhome":
+                continue
             if path == SSE_PATH and zone == "off":
                 continue
-            raise GuardError(f"{file}:{cache.line}: proxy_cache 只允许 {STATIC_PATH}=yxqstatic 或 SSE=off，发现 {path or '/'}={zone}")
+            raise GuardError(f"{file}:{cache.line}: proxy_cache 只允许 {STATIC_PATH}=yxqstatic、location = /=yxqhome 或 SSE=off，发现 {path or '/'}={zone}")
 
 
 def validate(root: Path) -> list[tuple[str, callable]]:
@@ -344,6 +359,29 @@ def validate(root: Path) -> list[tuple[str, callable]]:
 
     add("边缘 upstream keepalive", lambda: expect_keepalive(find_upstream(relay, "yxq_origin"), 64))
     add("源站 upstream keepalive", lambda: expect_keepalive(find_upstream(origin, "yxq_app"), 32))
+
+    def edge_retry_peer() -> None:
+        origin_up = find_upstream(relay, "yxq_origin")
+        if len(directives(origin_up, "server")) != 1:
+            raise GuardError("yxq_origin 必须恰好 1 个 peer（多 peer 会让通用 / 的 PUT/DELETE 被重试）")
+        read_up = find_upstream(relay, "yxq_origin_read")
+        servers = directives(read_up, "server")
+        if len(servers) < 2:
+            raise GuardError("yxq_origin_read 需至少 2 个同源 peer，否则 nginx 1.24 不会触发只读重试")
+        if not all(any("max_fails=0" in a for a in s.args) for s in servers):
+            raise GuardError("yxq_origin_read 的 peer 必须 max_fails=0，避免两个 peer 同时被标 down")
+        expect_keepalive(read_up, 64)
+        root_loc = find_location_in(snippet, "/")
+        root_pp = require(one(root_loc, "proxy_pass"), "location / 的 proxy_pass")
+        if root_pp.args != ["https://yxq_origin"]:
+            raise GuardError("通用 location / 必须用单 peer yxq_origin（防 PUT/DELETE 被重试）")
+        if one(root_loc, "proxy_next_upstream_tries") is not None:
+            raise GuardError("通用 location / 不得设置 proxy_next_upstream_tries（写路径禁止重试）")
+        for loc in (find_location_in(snippet, STATIC_PATH), find_exact_location(snippet, "/")):
+            require_direct(loc, "proxy_pass", "https://yxq_origin_read")
+            require_direct(loc, "proxy_next_upstream_tries", "2")
+            require_direct(loc, "proxy_socket_keepalive", "on")
+    add("边缘重试 peer", edge_retry_peer)
 
     def conn_map() -> None:
         block = find_block(relay, "map", "$yxq_conn")
@@ -435,6 +473,23 @@ def validate(root: Path) -> list[tuple[str, callable]]:
             raise GuardError("/static/ 覆盖 add_header 后缺少 HSTS")
     add("静态边缘缓存", static_cache)
 
+    def home_cache() -> None:
+        loc = find_exact_location(snippet, "/")
+        require_direct(loc, "proxy_cache", "yxqhome")
+        require_direct(loc, "proxy_cache_key", "$scheme$host$request_uri")
+        require_direct(loc, "proxy_cache_bypass", "$cookie_yxq_session")
+        require_direct(loc, "proxy_no_cache", "$cookie_yxq_session")
+        require_empty_header(loc, "Accept-Encoding")
+        require_direct(loc, "proxy_cache_valid", "200", "15s")
+        require_direct(loc, "proxy_cache_lock", "on")
+        require_direct(loc, "proxy_ssl_session_reuse", "on")
+        require_direct(loc, "proxy_http_version", "1.1")
+        require_header(loc, "Connection", "$yxq_conn")
+        hsts = [d for d in directives(loc, "add_header") if d.args and d.args[0] == "Strict-Transport-Security"]
+        if not hsts:
+            raise GuardError("/ 首页缓存 location 覆盖 add_header 后缺少 HSTS")
+    add("首页边缘微缓存", home_cache)
+
     def sse() -> None:
         loc = find_location_in(snippet, SSE_PATH)
         require_direct(loc, "proxy_buffering", "off")
@@ -516,8 +571,13 @@ def self_test(root: Path) -> int:
         ("upstream 默认改 br", EDGE_FILE, 'map $yxq_static_enc $yxq_upstream_ae {\n    default "";', 'map $yxq_static_enc $yxq_upstream_ae {\n    default "br";', "变体 map"),
         ("upstream br 改空", EDGE_FILE, '    br      "br";', '    br      "";', "变体 map"),
         ("重命名 br 源 map", EDGE_FILE, "map $http_accept_encoding $yxq_static_br {", "map $http_accept_encoding $yxq_static_brx {", "变体 map"),
-        ("删除 HSTS", EDGE_FILE, 'add_header Strict-Transport-Security "max-age=31536000" always;', "", "HSTS"),
+        ("删除 HSTS", EDGE_FILE, 'add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;', "", "HSTS"),
+        ("删除首页缓存 bypass", SNIPPET_FILE, "    proxy_cache_bypass $cookie_yxq_session;\n", "", "首页边缘微缓存"),
+        ("删除首页缓存", SNIPPET_FILE, "    proxy_cache yxqhome;\n", "", "首页边缘微缓存"),
+        ("首页缓存回源压缩", SNIPPET_FILE, '    proxy_set_header Accept-Encoding "";\n', "", "首页边缘微缓存"),
         ("删除 Connection 复用", SNIPPET_FILE, "proxy_set_header Connection $yxq_conn;", 'proxy_set_header Connection "";', "keepalive"),
+        ("删除重试 peer", EDGE_FILE, "    server 172.245.223.118:443 max_fails=0;\n", "", "边缘重试 peer"),
+        ("给写路径 upstream 加第二 peer", EDGE_FILE, "upstream yxq_origin {\n", "upstream yxq_origin {\n    server 172.245.223.118:443;\n", "边缘重试 peer"),
         ("http 根级 proxy_cache", EDGE_FILE, "upstream yxq_origin {", "proxy_cache yxqstatic;\nupstream yxq_origin {", "API 边缘缓存"),
         ("http 根级 proxy_buffering off", EDGE_FILE, "upstream yxq_origin {", "proxy_buffering off;\nupstream yxq_origin {", "proxy_buffering"),
         ("给 API 加边缘缓存", EDGE_FILE, "server {", 'server { location /legacy/api/ { proxy_cache yxqstatic; proxy_cache_key "$cookie_yxq_session"; } ', "API 边缘缓存"),

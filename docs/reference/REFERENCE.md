@@ -130,6 +130,7 @@ sources: []
 | POST | `/api/admin/users/{id}/enable` | `internal/httpserver/admin_routes.go` |
 | POST | `/api/admin/users/{id}/reject` | `internal/httpserver/admin_routes.go` |
 | POST | `/api/admin/users/{id}/temp-password` | `internal/httpserver/admin_routes.go` |
+| GET | `/api/csrf` | `internal/httpserver/routes.go` |
 | POST | `/api/media` | `internal/httpserver/routes.go` |
 | POST | `/api/profile/photo` | `internal/httpserver/legacy_profile_api.go` |
 | GET | `/app` | `internal/httpserver/routes.go` |
@@ -251,10 +252,10 @@ sources: []
 | 前缀 | 数量 |
 |---|---:|
 | `/admin` | 41 |
-| `/api` | 28 |
+| `/api` | 29 |
 | `/legacy` | 90 |
 | 其他 | 28 |
-| **合计** | **187** |
+| **合计** | **188** |
 
 ## 4. 环境变量（key 集合对比）
 
@@ -341,6 +342,7 @@ sources: []
 | 0015 | `0015_pii_rotation.sql` | 0015: persistent PII key-rotation marker. cmd/piirotate writes this row in |
 | 0016 | `0016_face_margins.sql` | 0016: 黑边裁切边距（相对原图比例，0~1，v1 faces.tb/lr）。 |
 | 0017 | `0017_data_consistency_guards.sql` | 0017: 数据一致性护栏。 |
+| 0018 | `0018_recommendation_retention_vacuum.sql` | 0018: 周推荐保留期 / autovacuum 阈值 / 冗余索引清理。 |
 
 ## 6. make targets
 

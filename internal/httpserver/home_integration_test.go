@@ -16,6 +16,12 @@ func TestIntegrationPublicHomeAndLoginEntry(t *testing.T) {
 		t.Fatalf("anonymous home status = %d body=%s", resp.StatusCode, body)
 	}
 	assertPublicLandingContract(t, body)
+	if got := resp.Header.Get("Cache-Control"); got != "public, max-age=0, s-maxage=15" {
+		t.Fatalf("anonymous home cache-control = %q", got)
+	}
+	if strings.Contains(strings.ToLower(resp.Header.Get("Vary")), "cookie") {
+		t.Fatalf("anonymous home Vary must not include Cookie: %v", resp.Header.Values("Vary"))
+	}
 	if strings.Contains(body, `id="app"`) {
 		t.Fatal("anonymous home should not serve the SPA")
 	}

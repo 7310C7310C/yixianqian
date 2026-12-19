@@ -168,10 +168,30 @@ class NginxGuardTests(unittest.TestCase):
     def test_removing_hsts_is_red(self) -> None:
         failed = self.mutate(
             "relay-next.conf",
-            'add_header Strict-Transport-Security "max-age=31536000" always;',
+            'add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;',
             "",
         )
         self.assertTrue(any("HSTS" in label for label, _ in failed), failed)
+
+    def test_removing_retry_peer_is_red(self) -> None:
+        failed = self.mutate("relay-next.conf", "    server 172.245.223.118:443 max_fails=0;\n", "")
+        self.assertTrue(any("边缘重试 peer" in label for label, _ in failed), failed)
+
+    def test_adding_write_upstream_peer_is_red(self) -> None:
+        failed = self.mutate(
+            "relay-next.conf",
+            "upstream yxq_origin {\n",
+            "upstream yxq_origin {\n    server 172.245.223.118:443;\n",
+        )
+        self.assertTrue(any("边缘重试 peer" in label for label, _ in failed), failed)
+
+    def test_removing_home_cache_bypass_is_red(self) -> None:
+        failed = self.mutate(
+            "snippets/relay-next-proxy.conf",
+            "    proxy_cache_bypass $cookie_yxq_session;\n",
+            "",
+        )
+        self.assertTrue(any("首页边缘微缓存" in label for label, _ in failed), failed)
 
     def test_removing_connection_reuse_is_red(self) -> None:
         failed = self.mutate(

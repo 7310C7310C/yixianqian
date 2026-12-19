@@ -49,8 +49,9 @@ setup() {
   git -C "$SB/work" config user.email test@example.com
   git -C "$SB/work" config user.name test
   printf 'package main\n' >"$SB/work/main.go"
-  mkdir -p "$SB/work/docs" "$SB/work/cmd/server"
+  mkdir -p "$SB/work/docs" "$SB/work/cmd/server" "$SB/work/internal/httpserver"
   printf '# 文档\n' >"$SB/work/docs/a.md"
+  printf 'package httpserver\n\nconst assetVersion = "abc123"\n' >"$SB/work/internal/httpserver/asset_version_generated.go"
   git -C "$SB/work" add -A
   git -C "$SB/work" commit -qm '初始提交'
   git -C "$SB/work" remote add origin "$SB/origin.git"
@@ -112,6 +113,7 @@ EOF
   cat >"$SB/fakebin/curl" <<'EOF'
 #!/usr/bin/env bash
 SB=$(cd "$(dirname "$0")/.." && pwd)
+printf 'curl %s\n' "$*" >>"$SB/curl.log"
 [[ ${CURL_FAIL:-0} == 1 ]] && exit 7
 cat "$SB/health.json"
 EOF
@@ -182,6 +184,7 @@ reset_run_logs() {
   : >"$SB/gh.log"
   : >"$SB/pg_dump.log"
   : >"$SB/bin_exec.log"
+  : >"$SB/curl.log"
 }
 
 TEST_BIN_OWNER=${TEST_BIN_OWNER:-$(id -un):$(id -un)}
@@ -409,6 +412,9 @@ rc=$?
 assert_eq 0 "$rc" "S8 部署成功退出码 0"
 assert_eq "$C8" "$(cat "$SB/root/deployed.sha")" "S8 deployed.sha 已更新"
 assert_contains "部署成功" "$SB/log" "S8 日志记录成功"
+assert_contains "边缘预热完成：ok=28 fail=0 assetVersion=abc123" "$SB/log" "S8 边缘预热 14 路径×br/gzip"
+assert_eq 28 "$(grep -c 'Accept-Encoding: br\|Accept-Encoding: gzip' "$SB/curl.log")" "S8 预热发出 28 次请求"
+assert_contains "v=abc123" "$SB/curl.log" "S8 预热使用当版 assetVersion 查询串"
 assert_eq 1 "$(grep -c 'systemctl restart' "$SB/systemctl.log")" "S8 只重启一次"
 assert_eq "migrate piirotate server" "$(built_cmds)" "S8 部署构建清单仅 migrate/piirotate/server"
 [[ -x $SB/root/bin/migrate && -x $SB/root/bin/piirotate ]] \

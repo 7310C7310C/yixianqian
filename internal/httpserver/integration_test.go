@@ -200,6 +200,25 @@ var csrfFieldRE = regexp.MustCompile(`name="csrf_token" value="([^"]+)"`)
 
 func (c *wsClient) pageCSRF(path string) string {
 	c.t.Helper()
+	if path == "/" {
+		// The anonymous landing page is public/cacheable and fetches its
+		// per-user CSRF token from /api/csrf (same as home.js).
+		resp := c.get("/api/csrf")
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			c.t.Fatal(err)
+		}
+		if resp.StatusCode != http.StatusOK {
+			c.t.Fatalf("GET /api/csrf status = %d body=%s", resp.StatusCode, body)
+		}
+		var payload struct {
+			Token string `json:"csrf_token"`
+		}
+		if err := json.Unmarshal(body, &payload); err != nil || payload.Token == "" {
+			c.t.Fatalf("decode /api/csrf body=%s err=%v", body, err)
+		}
+		return payload.Token
+	}
 	resp := c.get(path)
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {

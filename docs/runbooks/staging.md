@@ -54,7 +54,8 @@ server1 的 `yxq-autodeploy.timer` 每 60 秒检查 `origin/main`：
 - `.pii_rotating` 仅在 stop→pg_dump→migrate 全部成功后、执行 piirotate 前创建，新二进制健康后删除（成功部署也会清陈旧标记）；此前失败自动回滚旧 binary 并重启，只有本次轮换完成、piirotate 失败/状态不明或 `.pii_rotating` 存在时拒绝回滚；永久 `.pii_rotated` 仅作信息、不阻断 post-split 回滚。
 - 失败不写 `deployed.sha`；切换后失败自动用 `server.prev` 回滚并重启（`bin/` 归 root:root 755/700，服务只读可执行；systemd 沙箱见 `deploy/systemd/`）。
 - 部署闸：代码提交必须含 `Reviewed-By: <reviewer>`；`--force` 仅限回滚/热修；docs-only（`docs/*`、`*.md`，`.team/*` 不算）也过 CI（查最近 code commit）+ Docs（当前 tip）闸门，未就绪等下一轮、失败记录退避且不推进 `deployed.sha`，不构建不重启。
-- 失败退避 15 分钟（`/opt/yixianqian-next/autodeploy.failed`）；`--force` 立即重试。
+- 健康通过后 `warm_edge_cache` 经公网入口预热当版关键静态资源（br+gzip，失败不阻断）；失败退避 15 分钟（`/opt/yixianqian-next/autodeploy.failed`）；`--force` 立即重试。
+- 边缘约定：server2 `location = /` 匿名首页 15s 微缓存（`Cache-Control: public, max-age=0, s-maxage=15`，无 Vary Cookie，session cookie bypass）；只读 upstream `yxq_origin_read` 同源双 peer（max_fails=0），仅 `location = /` 与 `/static/` 的 GET/HEAD retry（tries=2、timeout 45–50s，读超时 20s）；通用 `/` 单 peer 不重试（防 PUT/DELETE 重放）；HSTS 含 `includeSubDomains`；server2 `gzip_vary off` 去重 Vary。数据约定：`weekly_recommendations` 只留当前周+上一周（旧周归档 `weekly_recommendations_archive`，0018）；`profile_photos/notifications/sessions/pii_rotation` autovacuum 阈值 0.05/50；已删 `notifications_user_created_idx`、`notifications_user_unread_idx`、`likes_initiator_month_idx`。
 
 ```sh
 make status                                          # healthz/deployed.sha/src/autodeploy/migrations/users/photos
@@ -267,7 +268,7 @@ runuser -u yxq -- psql -d yixianqian_staging -Atc \
 ```
 
 - 管理端 `/admin/matching` 底部有只读汇总与「重新生成本周名单」；需 `matching.run` + CSRF，审计 `admin.recommend.run`。
-- 排障：`journalctl -u yixianqian-next-test | grep 'weekly recommendations'`；名单无变化时不打印日志，安静是正常的。
+- 排障：`journalctl -u yixianqian-next-test | grep 'weekly recommendations'`；名单无变化且 pruned=0 时不打印日志，安静是正常的。
 - 回滚：名单是派生数据，可 `DELETE FROM weekly_recommendations WHERE week='<week>'` 后重跑；旧 binary 不读该表。
 - 隐私：`pinned_by_user_id` 不得导出/进管理台/接口/log。
 

@@ -424,3 +424,68 @@ func equalIDs(a, b []int64) bool {
 	}
 	return true
 }
+
+// TestIntegrationWeeklyRecommendationPruneArchivesOldWeeks verifies the
+// retention rule: keep current + previous ISO week, archive and delete older
+// weeks in the same generation transaction.
+func TestIntegrationWeeklyRecommendationPruneArchivesOldWeeks(t *testing.T) {
+	database, pool, ctx := setupGroupingDB(t)
+	if _, err := pool.Exec(ctx, `DELETE FROM weekly_recommendations; DELETE FROM weekly_recommendations_archive`); err != nil {
+		t.Fatalf("clear weekly recommendation tables: %v", err)
+	}
+	viewer := createGroupUser(t, ctx, database, pool, "U-REC-PRUNE-M", GenderMale)
+	target := createGroupUser(t, ctx, database, pool, "U-REC-PRUNE-F", GenderFemale)
+	oldAt := time.Date(2025, 1, 6, 9, 0, 0, 0, time.UTC)
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO weekly_recommendations
+		    (week, user_id, position, target_user_id, pinned_by_user_id, created_at)
+		VALUES ('2025-W02', $1, 0, $2, $2, $3)`, viewer.ID, target.ID, oldAt); err != nil {
+		t.Fatalf("seed old weekly recommendation: %v", err)
+	}
+	// 上一周（2026-W09）必须保留：跨周轮换要读它的算法位。
+	prevAt := time.Date(2026, 2, 25, 9, 0, 0, 0, time.UTC)
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO weekly_recommendations
+		    (week, user_id, position, target_user_id, pinned_by_user_id, created_at)
+		VALUES ('2026-W09', $1, 0, $2, NULL, $3)`, viewer.ID, target.ID, prevAt); err != nil {
+		t.Fatalf("seed previous weekly recommendation: %v", err)
+	}
+
+	now := time.Date(2026, 3, 2, 10, 0, 0, 0, time.UTC) // 2026-W10
+	result, err := database.GenerateWeeklyRecommendations(ctx, now)
+	if err != nil {
+		t.Fatalf("generate weekly recommendations: %v", err)
+	}
+	if result.Pruned < 1 {
+		t.Fatalf("pruned = %d, want >= 1", result.Pruned)
+	}
+	var hot, archived int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM weekly_recommendations WHERE week = '2025-W02'`).Scan(&hot); err != nil {
+		t.Fatal(err)
+	}
+	if hot != 0 {
+		t.Fatalf("old week rows still in hot table: %d", hot)
+	}
+	var prevHot, prevArchived int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM weekly_recommendations WHERE week = '2026-W09'`).Scan(&prevHot); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM weekly_recommendations_archive WHERE week = '2026-W09'`).Scan(&prevArchived); err != nil {
+		t.Fatal(err)
+	}
+	if prevHot == 0 || prevArchived != 0 {
+		t.Fatalf("previous week retained hot=%d archived=%d, want >0/0", prevHot, prevArchived)
+	}
+	var archivedViewer, archivedTarget int64
+	var archivedPinned *int64
+	if err := pool.QueryRow(ctx, `
+		SELECT user_id, target_user_id, pinned_by_user_id
+		  FROM weekly_recommendations_archive
+		 WHERE week = '2025-W02'`).Scan(&archivedViewer, &archivedTarget, &archivedPinned); err != nil {
+		t.Fatalf("read archived row: %v", err)
+	}
+	archived++
+	if archivedViewer != viewer.ID || archivedTarget != target.ID || archivedPinned == nil || *archivedPinned != target.ID {
+		t.Fatalf("archived row = (%d,%d,%v), want (%d,%d,%d)", archivedViewer, archivedTarget, archivedPinned, viewer.ID, target.ID, target.ID)
+	}
+}

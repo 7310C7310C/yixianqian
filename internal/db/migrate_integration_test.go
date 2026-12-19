@@ -229,6 +229,34 @@ func TestIntegrationMigrationUpgradeFromV5(t *testing.T) {
 	if got := migrationRecordName(t, ctx, database, 17); got != "data_consistency_guards" {
 		t.Fatalf("migration 17 name = %q", got)
 	}
+	if got := migrationRecordName(t, ctx, database, 18); got != "recommendation_retention_vacuum" {
+		t.Fatalf("migration 18 name = %q", got)
+	}
+	var archiveExists bool
+	if err := database.pool.QueryRow(ctx,
+		`SELECT to_regclass('public.weekly_recommendations_archive') IS NOT NULL`).Scan(&archiveExists); err != nil || !archiveExists {
+		t.Fatalf("weekly_recommendations_archive exists=%v err=%v", archiveExists, err)
+	}
+	for _, name := range []string{
+		"notifications_user_created_idx", "notifications_user_unread_idx", "likes_initiator_month_idx",
+	} {
+		var exists bool
+		if err := database.pool.QueryRow(ctx,
+			`SELECT to_regclass('public.' || $1) IS NOT NULL`, name).Scan(&exists); err != nil || exists {
+			t.Fatalf("dropped index %s exists=%v err=%v", name, exists, err)
+		}
+	}
+	for _, table := range []string{"profile_photos", "notifications", "sessions", "pii_rotation"} {
+		var opts string
+		if err := database.pool.QueryRow(ctx,
+			`SELECT COALESCE(array_to_string(reloptions, ','), '') FROM pg_class WHERE relname = $1`, table).Scan(&opts); err != nil {
+			t.Fatalf("read reloptions %s: %v", table, err)
+		}
+		if !strings.Contains(opts, "autovacuum_vacuum_scale_factor=0.05") ||
+			!strings.Contains(opts, "autovacuum_vacuum_threshold=50") {
+			t.Fatalf("%s reloptions = %q, want autovacuum 0.05/50", table, opts)
+		}
+	}
 
 	exists, nullable := migrationColumnNullable(t, ctx, database,
 		"weekly_recommendations", "target_user_id")

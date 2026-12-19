@@ -52,10 +52,11 @@ func assertPublicLandingContract(t *testing.T, body string) {
 			match, rest[from:to])
 	}
 	for _, unwanted := range []string{
-		"跳至主要内容", "shell-skip", "shell-header", "shell-account",
+		"跳至主要内容", `class="shell-skip"`, `class="shell-header"`, `class="shell-account"`,
 		"立即注册", "人工审核", "匿名喜欢", "动态通知",
 		"已在飞书版使用过", "feishu-qr", "二维码", "扫一扫",
 		`id="app"`, `/static/app.css`, `/static/shell.css`, `lang="en"`,
+		`/static/home.css`, `/static/home.js`, `/static/register.css`,
 		"A trusted place", "Create account", "Human review",
 		"Used the Feishu version before?",
 	} {
@@ -66,8 +67,9 @@ func assertPublicLandingContract(t *testing.T, body string) {
 	for _, want := range []string{
 		`lang="zh-CN"`,
 		`class="shell-body public-landing home-pending`,
-		`/static/home.css`,
-		`/static/home.js`,
+		`<style>`,
+		`var TEXT = {`,
+		`/api/csrf`,
 		`href="/register?from=home"`,
 		`data-login-open`,
 		`data-login-modal`,
@@ -112,11 +114,23 @@ func TestHomeRendersPublicLandingForAnonymous(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d", rec.Code)
 	}
-	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+	if got := rec.Header().Get("Cache-Control"); got != "public, max-age=0, s-maxage=15" {
 		t.Fatalf("cache-control = %q", got)
+	}
+	if strings.Contains(strings.ToLower(rec.Header().Get("Vary")), "cookie") {
+		t.Fatalf("anonymous landing must not Vary: Cookie (would fragment edge cache): %v", rec.Header().Values("Vary"))
+	}
+	if got := rec.Header().Values("Set-Cookie"); len(got) != 0 {
+		t.Fatalf("anonymous landing must be cacheable without Set-Cookie, got %v", got)
 	}
 	body := rec.Body.String()
 	assertPublicLandingContract(t, body)
+	// HEAD must carry the same cache headers as GET.
+	recHead := httptest.NewRecorder()
+	app.handleHome(recHead, httptest.NewRequest(http.MethodHead, "/", nil))
+	if got := recHead.Header().Get("Cache-Control"); got != "public, max-age=0, s-maxage=15" {
+		t.Fatalf("HEAD cache-control = %q", got)
+	}
 	if strings.Contains(body, `id="app"`) {
 		t.Fatal("anonymous landing page should not serve the SPA")
 	}

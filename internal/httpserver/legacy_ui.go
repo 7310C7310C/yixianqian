@@ -63,6 +63,35 @@ func loadLegacyCSS() ([]byte, error) {
 	return legacyCSS, legacyCSSErr
 }
 
+var (
+	legacyTemplateStart = []byte("<!--YXQ_APP_TEMPLATE_START-->")
+	legacyTemplateEnd   = []byte("<!--YXQ_APP_TEMPLATE_END-->")
+	legacyEmptyApp      = []byte(`<div id="app" v-cloak></div>`)
+)
+
+// stripLegacyAppTemplate removes the build-time in-DOM template from the
+// served shell. app.render.js carries a precompiled render function for the
+// exact same template (TestRenderManifestMatchesTemplate gates it), so Vue
+// replaces #app's innerHTML on mount anyway. Shipping the ~55KB template in
+// every authenticated shell only adds bytes and DOM parsing; the source stays
+// in index.html between the markers for tools/spa_precompile.
+func stripLegacyAppTemplate(body []byte) []byte {
+	start := bytes.Index(body, legacyTemplateStart)
+	if start < 0 {
+		return body
+	}
+	relEnd := bytes.Index(body[start:], legacyTemplateEnd)
+	if relEnd < 0 {
+		return body
+	}
+	end := start + relEnd + len(legacyTemplateEnd)
+	out := make([]byte, 0, len(body)-(end-start)+len(legacyEmptyApp))
+	out = append(out, body[:start]...)
+	out = append(out, legacyEmptyApp...)
+	out = append(out, body[end:]...)
+	return out
+}
+
 // serveLegacyApp returns the v1 SPA shell with the home bootstrap inlined.
 //
 // 性能护栏（AGENTS.md「性能护栏」）：壳必须保持“外置 app.min/app.render + 内联
@@ -73,6 +102,10 @@ func loadLegacyCSS() ([]byte, error) {
 // (contact details, ID documents stay behind the no-store profile API). The
 // ETag therefore covers the bootstrap bytes as well as the shell itself.
 func (a *App) serveLegacyApp(w http.ResponseWriter, r *http.Request) {
+	a.serveLegacyAppWithFrame(w, r, "'none'")
+}
+
+func (a *App) serveLegacyAppWithFrame(w http.ResponseWriter, r *http.Request, frameAncestors string) {
 	user, authenticated := currentUser(r)
 	if !authenticated {
 		http.Redirect(w, r, "/?login=1&next=/", http.StatusSeeOther)
@@ -84,6 +117,7 @@ func (a *App) serveLegacyApp(w http.ResponseWriter, r *http.Request) {
 		a.renderError(w, r, http.StatusInternalServerError, "系统暂时无法处理", "请稍后再试。")
 		return
 	}
+	body = stripLegacyAppTemplate(body)
 	// The SPA reads yxq_csrf for write requests. Sessions created before the
 	// legacy UI existed may not have the cookie yet.
 	a.ensureCSRF(w, r)
@@ -134,6 +168,10 @@ func (a *App) serveLegacyApp(w http.ResponseWriter, r *http.Request) {
 	// 64 bits of the payload hash keeps accidental collisions negligible.
 	bootSum := sha256.Sum256(boot)
 	etag := fmt.Sprintf(`"shell-%s-auth-a%s-u%d-%x"`, platform.Version, assetVersion, user.ID, bootSum[:8])
+	// Static inline scripts are allowed by per-response sha256 hashes instead
+	// of 'unsafe-inline'. Hashes cover exact final bytes (bootstrap included).
+	policy := securityPolicyForPath("/app", frameAncestors)
+	w.Header().Set("Content-Security-Policy", addInlineScriptHashes(policy, inlineScriptHashes(body)))
 	w.Header().Add("Vary", "Cookie")
 	w.Header().Set("ETag", etag)
 	if mediaETagMatches(r.Header.Get("If-None-Match"), etag) {

@@ -42,7 +42,9 @@ RENDERED_COPY = (
     "人工审核", "匿名喜欢", "动态通知",
     "已在飞书版使用过", "打开飞书版一线牵",
 )
-REQUIRED_ASSETS = ("/static/home.css", "/static/home.js", "/static/register.css")
+# The landing CSS/JS are inlined into the HTML (public/cacheable page, no extra
+# cross-ocean requests); no external stylesheet/script is required.
+REQUIRED_ASSETS = ()
 
 
 class SmokeFailure(AssertionError):
@@ -109,7 +111,10 @@ def assert_landing_source(raw_html: str, width: int) -> None:
     for wanted in REQUIRED_ASSETS:
         if wanted not in raw_html:
             raise SmokeFailure(f"{width}px: 首页源码缺少 {wanted}")
-    for unwanted in ("/static/app.css", "/static/shell.css", "feishu-qr", "home-qr"):
+    for unwanted in (
+        "/static/app.css", "/static/shell.css", "/static/home.css", "/static/home.js",
+        "/static/register.css", "feishu-qr", "home-qr",
+    ):
         if unwanted in raw_html:
             raise SmokeFailure(f"{width}px: 首页源码不应引用 {unwanted}")
 
@@ -125,8 +130,6 @@ def assert_assets_han_free(context, base_url: str, raw_html: str, width: int) ->
             raise SmokeFailure(f"{width}px: 静态资源 {ref} status={resp.status}")
         assert_han_free(resp.text(), f"{width}px 静态资源 {ref}")
         checked.append(ref.split("?")[0])
-    if not checked:
-        raise SmokeFailure(f"{width}px: 首页没有引用任何同源 CSS/JS")
     for required in REQUIRED_ASSETS:
         if required not in checked:
             raise SmokeFailure(f"{width}px: 首页未实际引用 {required}（checked={checked}）")
@@ -209,7 +212,7 @@ def run_anonymous(browser, width: int, height: int, base_url: str, out_dir: Path
             raise SmokeFailure(f"{width}px: 公开首页不应再有二维码图片")
         assert_no_horizontal_scroll(page, width, "匿名首页")
         page.screenshot(path=str(out_dir / f"home-anon-{tag}.png"), full_page=True)
-        print(f"PASS {width}px 匿名首页：中文注入、标题唯一、静态资源 0 汉字（{len(checked)} 个）")
+        print(f"PASS {width}px 匿名首页：中文注入、标题唯一、内联 CSS/JS 0 汉字（外部资源 {len(checked)} 个）")
 
         page.locator('.home-hero [data-login-open]').click()
         modal = page.locator('[data-login-modal]')

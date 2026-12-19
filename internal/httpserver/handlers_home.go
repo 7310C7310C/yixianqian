@@ -127,7 +127,8 @@ func (a *App) handleLegacyApp(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			w.Header().Set("X-Frame-Options", "SAMEORIGIN")
-			w.Header().Set("Content-Security-Policy", securityPolicyForPath("/app", "'self'"))
+			a.serveLegacyAppWithFrame(w, r, "'self'")
+			return
 		}
 	}
 	a.serveLegacyApp(w, r)

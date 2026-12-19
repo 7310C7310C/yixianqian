@@ -44,17 +44,19 @@
 <link rel="icon" href="favicon.svg?v=__ASSET_URL_VERSION__" type="image/svg+xml">
 <link rel="icon" href="favicon.png?v=__ASSET_URL_VERSION__" type="image/png">
 <link rel="apple-touch-icon" href="favicon.png?v=__ASSET_URL_VERSION__">
-<link rel="stylesheet" href="lib/vant.min.css?v=__ASSET_URL_VERSION__" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="lib/vant.min.css?v=__ASSET_URL_VERSION__" media="print" data-async-css>
 <noscript><link rel="stylesheet" href="lib/vant.min.css?v=__ASSET_URL_VERSION__"></noscript>
 <!--YXQ_CRITICAL_CSS-->
-<link rel="stylesheet" href="app.css?v=__ASSET_URL_VERSION__" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="app.css?v=__ASSET_URL_VERSION__" media="print" data-async-css>
 <noscript><link rel="stylesheet" href="app.css?v=__ASSET_URL_VERSION__"></noscript>
+<script>(function(){var l=document.querySelectorAll('link[data-async-css]');for(var i=0;i<l.length;i++){l[i].addEventListener('load',function(){this.media='all'});}})();</script>
 <!--YXQ_BOOTSTRAP_PRELOAD-->
 <!-- 主脚本低优先级预下载：与首图并行，但不抢首图的 high 优先级带宽。
      真正执行仍由壳脚本在首帧后按顺序注入；命中缓存时只是零成本占位。 -->
 <link rel="preload" as="script" href="lib/vue.global.prod.js?v=__ASSET_URL_VERSION__" fetchpriority="low">
 <link rel="preload" as="script" href="app.render.js?v=__ASSET_URL_VERSION__" fetchpriority="low">
 <link rel="preload" as="script" href="app.min.js?v=__ASSET_URL_VERSION__" fetchpriority="low">
+<link rel="preload" as="script" href="lib/vant.min.js?v=__ASSET_URL_VERSION__" fetchpriority="low">
 
 </head>
 <body>
@@ -191,6 +193,7 @@
   };
 })();
 </script>
+<!--YXQ_APP_TEMPLATE_START-->
 <div id="app" v-cloak>
 <!-- 新版本提示：只提示不自动刷新，用户点击才更新（避免操作中闪整页进度条） -->
 <div v-if="updateReady && !nativeAdmin" class="update-bar" role="status" aria-live="polite">
@@ -1020,6 +1023,7 @@
 </Transition>
 </template>
 </div>
+<!--YXQ_APP_TEMPLATE_END-->
 <script>window.__YXQ_BOOTSTRAP__=null;</script>
 <script>
 // 首屏卡片图早于 Vue 启动：优先消费服务端 bootstrap；缺失时回退原 API。

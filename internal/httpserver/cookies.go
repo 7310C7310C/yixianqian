@@ -68,6 +68,14 @@ func (a *App) ensureCSRF(w http.ResponseWriter, r *http.Request) string {
 	return token
 }
 
+// handleAPICSRF issues (or reuses) the signed double-submit token for pages
+// whose HTML is public/cacheable and therefore cannot embed a per-user token.
+// The landing-page login form fetches this before submitting.
+func (a *App) handleAPICSRF(w http.ResponseWriter, r *http.Request) {
+	token := a.ensureCSRF(w, r)
+	writeJSON(w, http.StatusOK, map[string]string{"csrf_token": token})
+}
+
 // rotateCSRF issues a fresh token, used after privilege changes (login).
 func (a *App) rotateCSRF(w http.ResponseWriter, r *http.Request) {
 	token, err := a.csrf.Issue()

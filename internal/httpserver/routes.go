@@ -24,6 +24,7 @@ func (a *App) Handler() http.Handler {
 
 	mux.HandleFunc("GET /healthz", a.handleHealth)
 	mux.HandleFunc("GET /readyz", a.handleReadyz)
+	mux.HandleFunc("GET /api/csrf", a.handleAPICSRF)
 	mux.HandleFunc("GET /robots.txt", a.handleRobots)
 	mux.HandleFunc("GET /metrics", a.handleMetrics)
 	mux.Handle("GET /favicon.ico", faviconHandler())

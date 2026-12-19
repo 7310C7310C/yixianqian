@@ -247,9 +247,10 @@ func recommendLoop(ctx context.Context, database *db.DB, logger *slog.Logger) {
 			logger.Warn("weekly recommendations failed", "error", err)
 			return
 		}
-		if result.Changed {
+		if result.Changed || result.Pruned > 0 {
 			logger.Info("weekly recommendations generated", "week", result.Week,
-				"viewers", result.Viewers, "entries", result.Entries, "rotated", result.Rotated)
+				"viewers", result.Viewers, "entries", result.Entries, "rotated", result.Rotated,
+				"pruned", result.Pruned)
 		}
 	}
 
