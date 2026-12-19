@@ -71,7 +71,7 @@ git log --oneline -20
 - **E2E**：HTTP 整合主链 `TestIntegrationMainChainHTTP` 覆盖登录→卡片→喜欢→留言→活动报名→分组→结果→麦穗；Playwright UI 主链 `tools/browser/e2e_main_chain.py` 已在 staging 实跑（2026-12-15：7 阶段通过，分组结果页缺数据显式记 SKIP，HTTP 主链覆盖结果）；汇总输出 `PASS 主链路: N 阶段通过，M 项 SKIP`，`E2E_STRICT=1` 有 SKIP 退出 3，不再写“全部通过”。
 - **部署与运维**：PII 轮换先 `piirotate -dry-run`，仅 rotate>0 才停服备份轮换；`.pii_rotating` 阻断回滚、健康后清，`.pii_rotated` 仅信息；docs-only 仍过 CI+Docs 闸门；`bin/` root 只读执行 + systemd 沙箱。
 - **facebackfill cron**：`facebackfill`/`seed`/`token` 仅在 `AUTO_MIGRATE=true` 时迁移（`AUTO_MIGRATE=false` 依赖 `bin/migrate` 先行）；`staging.cli.env` 必须含 `PII_SECRET`（缺会启动校验失败），补齐同值后先 `-dry-run` 复验增量。
-- **备份/证书/监控**：server1 备份/监控 timer 与 server2 证书同步 deploy hook 由 Lead 安装（入口见 staging runbook §4/§10）；安装后核对 timer/日志与证书有效期。
+- **备份/证书/监控**：server1 已装 `yxq-db-backup`（每日→本地 14 份+R2 30 天）、`yxq-db-restore-check`（每周）、`yxq-watchdog`（5 分钟）；server2 certbot deploy hook 自动同步证书到 server1 并 reload；告警 webhook 通道待 PM 配置（`/etc/yxq-alert.env`）。
 - **人脸照片缺口**：部分 active 普通用户没有 `has_face=true` 照片；可通过资料页上传修复，不是死锁。
 - **内容合规历史照片**：`facebackfill` 默认不调用腾讯；历史照片未按新规则重判，
   如需纠正必须显式 `TENCENT_FACE_BACKFILL=true` 短时回填（按次计费）。
@@ -86,7 +86,7 @@ git log --oneline -20
 2. PM 在 Android Via/Kiwi/荣耀真机复验虚拟历史栈与可视区域修复。
 3. 生产 cutover 是否启动；启动前对照 `.team/cutover-checklist.md` 完成备份/回滚演练与安全终审。
 4. 历史照片腾讯合规回填按 PM 2026-12-15 指示不做（不浪费额度）。
-5. 备份/证书/监控安装与自动部署加固的上线安排由 PM 确认。
+5. watchdog 外网告警通道（`YXQ_ALERT_WEBHOOK`）待 PM 提供；生产 cutover 前复核 timer/证书/备份。
 
 ## 6. 维护规则
 

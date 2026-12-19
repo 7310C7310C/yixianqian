@@ -157,7 +157,7 @@ nginx -t && systemctl reload nginx
 
 - allow gate 用 `geo $realip_remote_addr $yxq_next_allowed`；**不要改回直接 `allow`**（global realip 会把 `$remote_addr` 改成用户 IP，导致全 403）。
 - 请求体上限：server1 vhost 与 server2 relay 都必须 `96m`；注册理论上限 `9*10MiB+2MiB=92MiB`。
-- 证书：server2 certbot 签 `next.nantou.love`；已配置 deploy hook 在续期后自动同步 `fullchain.pem` + `privkey.pem` 到 server1 `/etc/ssl/yxq-next/`（privkey 600）并 reload；排查看 `certbot certificates` 与 `/var/log/letsencrypt/`，不手抄私钥；server1 备份/监控 timer 由 Lead 安装（`systemctl list-timers 'yxq-*'` 查名称与日志）。
+- 证书：server2 certbot 签 `next.nantou.love`；已配置 deploy hook 在续期后自动同步 `fullchain.pem` + `privkey.pem` 到 server1 `/etc/ssl/yxq-next/`（privkey 600）并 reload；排查看 `certbot certificates` 与 `/var/log/letsencrypt/`，不手抄私钥；server1 已安装 `yxq-db-backup`（每日）、`yxq-db-restore-check`（每周）、`yxq-watchdog`（5 分钟）timer（`systemctl list-timers 'yxq-*'` 查看）。
 - server2 的 next 专用 proxy 参数在 `deploy/nginx/snippets/relay-next-proxy.conf`；静态预压缩按 br/gzip/identity 分键缓存（回源 AE 规整，无动态 brotli），不要覆盖共用 `relay-proxy.conf`。
 - 改 nginx 后先在目标机 `nginx -t`，备份再 reload；护栏细节看 `tools/README.md`。
 
