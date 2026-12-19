@@ -71,6 +71,7 @@ sources:
 - 不得移除：边缘 keepalive、静态 br/gzip/identity 分键缓存、TLS session ticket、缩略图磁盘缓存、媒体 ETag/304、10s 读缓存 + epoch、`0008`–`0010` 热索引；不得给 `/legacy/api` 加边缘 `proxy_cache`，cache key 不含 `$cookie_`。
 - 不得把 `app.css`/`app.min.js`/`app.render.js` 大段内联回壳；不得退回 `vant.full.min.*`；生成物必须走 `make spa-check`。
 - 预算只改 `tools/perf/budgets.json` 并走 Review；`notes` 与 commit 都要记录旧值→新值、实测值与理由，基线抬高不得只为凑上限（新增真实功能、UI 迭代、视觉/交互修复（含查看器/过渡/通知/红点/未读计数/全览卡片浮层（列表带全量卡面/打开即完整/复用 deck 卡/左右切卡/平滑自动定位（打开即触发）/卡外收卡/人脸裁切/上下滑入口/跟手过场（进入盖上来/返回滑走/牵线页同步位移+缩放/回牵线不重播切卡动画/桌面滚动条跟随主题）/独立筛选/回牵线手势/上滑向上离场））按实测重设 baseline，连续迭代每次记录实测值，不得复用旧 baseline 掩盖回归）；没有自动更新命令。当前值与变更记录只查该文件，不在本文件或 `tools/README.md` 复制数值。
+- 预算 notes 记录每次实测重设（含管理台/前端纯文案与布局改动）；当前值只查 `tools/perf/budgets.json`。
 
 ## 文档地图
 
