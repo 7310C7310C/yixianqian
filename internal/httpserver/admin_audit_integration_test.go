@@ -252,7 +252,7 @@ func TestIntegrationAdminAuditHTTP(t *testing.T) {
 	resp = reviewerClient.get("/admin/audit")
 	auditPage := readBody(t, resp)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(auditPage, "审计日志") ||
-		!strings.Contains(auditPage, "返回总览") {
+		(!strings.Contains(auditPage, `<span>返回</span>`) || strings.Contains(auditPage, "返回总览")) {
 		t.Fatalf("audit topbar missing title/back link: status=%d", resp.StatusCode)
 	}
 }

@@ -239,7 +239,7 @@ body.admin-shell .shell-container > * + * {
 }
 
 /* --------------------------------------------------------------------------
-   顶栏（管理台 / 当前页 / 返回总览）
+   顶栏（返回 / 管理台 / 当前页）
    -------------------------------------------------------------------------- */
 
 .admin-topbar {
@@ -333,7 +333,6 @@ body.admin-shell .shell-container > * + * {
   align-items: center;
   gap: 4px;
   min-height: var(--adm-tap);
-  margin-left: auto;
   padding: 0 12px;
   border-radius: var(--adm-pill);
   background: var(--adm-brand-soft);

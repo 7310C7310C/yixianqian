@@ -58,7 +58,7 @@ func TestAdminAnalyticsTemplate(t *testing.T) {
 		Title: "运营看板", ActiveNav: "audit", Data: data,
 	})
 	for _, want := range []string{
-		`class="admin-topbar"`, "返回总览", `href="/admin"`,
+		`class="admin-topbar"`, `<span>返回</span>`, `href="/admin"`,
 		`class="admin-page-head"`, "运营看板",
 		`class="admin-stat-grid"`, `class="admin-table-wrap"`,
 		`class="admin-table admin-table--stack"`,
@@ -488,7 +488,7 @@ func TestIntegrationAdminAnalytics(t *testing.T) {
 	_ = readBody(t, resp)
 
 	for _, want := range []string{
-		"运营看板", "返回总览", `href="/admin"`,
+		"运营看板", `<span>返回</span>`, `href="/admin"`,
 		"用户", "资料、照片与社交", "活动", "麦穗", "近 14 天埋点趋势",
 	} {
 		if !strings.Contains(body, want) {

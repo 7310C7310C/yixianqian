@@ -39,13 +39,14 @@
     "2026-12-14：assetVersion 改为 web/static 内容哈希（6 hex，替代手写 170）；shell 实测 +9B（30,868→30,877；版本串从 3 位变 6 位 ×15 处），shell baseline 28,066→28,071、budget 30,872→30,878；first_load baseline 242,521→242,526、budget 266,773→266,779。",
     "2026-12-19：前端稳定性/可访问性修复（请求序号与失败保留、图片失败占位、门禁加载、错误上报、键盘/对话框语义、对比度 token、触控区等真实 UI 改动）；实测 gzip：shell_gzip 基线 28,071→28,622、budget 30,878→31,484；app_min_gzip 基线 55,160→55,800、budget 60,676→61,380；initial_render_gzip 基线 25,034→25,483、budget 27,538→28,031；critical_css_gzip 基线 7,983→8,180、budget 8,781→8,998；page_chunks_gzip 基线 48,325→49,592、budget 53,157→54,551；first_load_static_gzip 基线 242,526→245,719、budget 266,779→270,290；（实测值即新 budget：shell 31,484B、app.min 61,380B、initial_render 28,031B、critical_css 8,998B、page_chunks 54,551B、first_load 270,290B，余量 0B）。",
     "2026-12-19（复核修复）：app_min_gzip baseline 55,800→55,810、budget 61,380→61,391（实测 61,391B；前次预算余量 0，新增 loadCards 导出导致 +11B/+9B）。",
-    "2026-12-19（复核修复）：first_load_static_gzip baseline 245,719→245,727、budget 270,290→270,299（实测 270,299B；前次预算余量 0，新增 loadCards 导出导致 +11B/+9B）。"
+    "2026-12-19（复核修复）：first_load_static_gzip baseline 245,719→245,727、budget 270,290→270,299（实测 270,299B；前次预算余量 0，新增 loadCards 导出导致 +11B/+9B）。",
+    "2026-12-19 管理台顶栏/嵌入栏文案调整（「返回总览」→「返回」移至管理台左侧；「返回」→「退出管理后台」）：shell_gzip baseline 28,622→28,624、budget 31,484→31,486（实测 31,486B）；initial_render_gzip baseline 25,483→25,506、budget 28,031→28,056（实测 28,056B）；first_load_static_gzip baseline 245,727→245,753、budget 270,299→270,328（实测 270,328B）。"
   ],
   "limits": {
     "shell_gzip": {
       "label": "SPA 壳（含 critical CSS）",
-      "baseline_bytes": 28622,
-      "budget_bytes": 31484
+      "baseline_bytes": 28624,
+      "budget_bytes": 31486
     },
     "app_min_gzip": {
       "label": "app.min.js",
@@ -54,8 +55,8 @@
     },
     "initial_render_gzip": {
       "label": "app.render.js（根 + cards）",
-      "baseline_bytes": 25483,
-      "budget_bytes": 28031
+      "baseline_bytes": 25506,
+      "budget_bytes": 28056
     },
     "vant_subset_js_gzip": {
       "label": "Vant 子集 JS",
@@ -79,8 +80,8 @@
     },
     "first_load_static_gzip": {
       "label": "首载静态估算（不含 API/图片）",
-      "baseline_bytes": 245727,
-      "budget_bytes": 270299
+      "baseline_bytes": 245753,
+      "budget_bytes": 270328
     }
   },
   "bootstrap_allowance_bytes": 3309

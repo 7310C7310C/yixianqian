@@ -979,9 +979,9 @@
 <div v-if="embedOpen" class="embed-overlay" role="dialog" aria-modal="true" :aria-label="embedTitle">
   <div class="embed-bar" :class="{ 'embed-bar--wide': embedUrl.indexOf('/admin') === 0 || embedUrl.indexOf('/app?native_admin=1') === 0 }">
     <div class="embed-bar-inner">
-      <button type="button" class="embed-back" aria-label="返回" @click="closeEmbed">
+      <button type="button" class="embed-back" aria-label="退出管理后台" @click="closeEmbed">
         <van-icon name="arrow-left" />
-        <span class="embed-back-text">返回</span>
+        <span class="embed-back-text">退出管理后台</span>
       </button>
       <span class="embed-bar-sep" aria-hidden="true"></span>
       <span class="embed-title">{{ embedTitle }}</span>

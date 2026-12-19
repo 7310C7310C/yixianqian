@@ -3,10 +3,10 @@
   "vue": "3.4.27",
   "root": {
     "file": "app.render.js",
-    "templateSha256": "c461dafc924e50edb892b8c8199f52736acaa418c54340e10e9a2aa15e900e03",
-    "templateSize": 61329,
-    "bytes": 219107,
-    "sha256": "9db067809c5ab3431d21ef36cb17773a2593a5e953fe222b02c5d73bfce84d14"
+    "templateSha256": "81d7eedbd321882309d372c95054328fc51073b6b0294eb8e3258981303e3d5b",
+    "templateSize": 61353,
+    "bytes": 219131,
+    "sha256": "6a9c6199a97aba9f826bab6f9263d0cc01ffe00fe545f3770417c3d074ad46cd"
   },
   "initial": [
     "cards"

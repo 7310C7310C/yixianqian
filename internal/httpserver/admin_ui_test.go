@@ -154,12 +154,20 @@ func TestAdminSubpageTopbar(t *testing.T) {
 		},
 	})
 	for _, want := range []string{
-		`class="admin-topbar"`, "活动管理", "返回总览", `href="/admin"`,
+		`class="admin-topbar"`, "活动管理", `<span>返回</span>`, `href="/admin"`,
 		"活动列表", "新建活动",
 	} {
 		if !strings.Contains(html, want) {
 			t.Fatalf("subpage topbar missing %q", want)
 		}
+	}
+	if strings.Contains(html, "返回总览") {
+		t.Fatal("subpage topbar still renders old 返回总览 label")
+	}
+	backIdx := strings.Index(html, `<span>返回</span>`)
+	brandIdx := strings.Index(html, `class="admin-topbar-brand"`)
+	if backIdx < 0 || brandIdx < 0 || backIdx > brandIdx {
+		t.Fatalf("返回 link should be left of 管理台 brand (back=%d brand=%d)", backIdx, brandIdx)
 	}
 	if strings.Contains(html, `class="admin-nav`) || strings.Contains(html, `class="subnav`) {
 		t.Fatal("subpage still renders the old flat nav")

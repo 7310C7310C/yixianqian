@@ -1,6 +1,14 @@
 {{define "admin_nav"}}
 <header class="admin-topbar">
   <div class="admin-topbar-inner">
+    {{if ne .ActiveNav "admin"}}
+    <a class="admin-topbar-back" href="/admin" aria-label="返回">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+        <path d="M15 5l-7 7 7 7"></path>
+      </svg>
+      <span>返回</span>
+    </a>
+    {{end}}
     <a class="admin-topbar-brand" href="/admin" aria-label="管理台总览">
       <span class="admin-topbar-mark" aria-hidden="true">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">
@@ -13,12 +21,6 @@
     {{if ne .ActiveNav "admin"}}
     <span class="admin-topbar-divider" aria-hidden="true"></span>
     <span class="admin-topbar-title">{{.Title}}</span>
-    <a class="admin-topbar-back" href="/admin">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-        <path d="M15 5l-7 7 7 7"></path>
-      </svg>
-      <span>返回总览</span>
-    </a>
     {{else}}
     <span class="admin-identity" aria-label="当前管理员：{{if .User}}{{.User.Name}}{{else}}管理员{{end}}">
       <span class="admin-identity-icon" aria-hidden="true">{{template "admin_icon_shield"}}</span>
