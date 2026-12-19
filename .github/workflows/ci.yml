@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # 完整历史：与本地/文档类检查的仓库视图保持一致，便于复现。
           fetch-depth: 0
@@ -74,7 +74,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: HEIC converter
         run: sudo apt-get update && sudo apt-get install -y libheif-examples libheif-plugin-libde265
       - uses: actions/setup-go@v5
@@ -113,7 +113,7 @@ jobs:
     env:
       TEST_DATABASE_URL: postgres://yixianqian:yixianqian@localhost:5432/yixianqian_test?sslmode=disable
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: HEIC converter
         run: sudo apt-get update && sudo apt-get install -y libheif-examples libheif-plugin-libde265
       - uses: actions/setup-go@v5
