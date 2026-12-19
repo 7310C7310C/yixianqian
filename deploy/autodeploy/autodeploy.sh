@@ -42,7 +42,7 @@ REQUIRED_JOBS=${YXQ_REQUIRED_JOBS:-lint-build unit integration}
 REQUIRE_DOCS=${YXQ_REQUIRE_DOCS:-1}
 REQUIRE_REVIEW=${YXQ_REQUIRE_REVIEW:-1}
 PUBLIC_BASE_URL=${YXQ_PUBLIC_BASE_URL:-https://next.nantou.love}
-WARM_TIMEOUT=${YXQ_WARM_TIMEOUT:-6}
+WARM_TIMEOUT=${YXQ_WARM_TIMEOUT:-4}
 GH_BIN=${YXQ_GH_BIN:-gh}
 LOG_MAX_BYTES=${YXQ_LOG_MAX_BYTES:-20971520}
 GO_BIN=${YXQ_GO_BIN:-go}
@@ -180,8 +180,7 @@ print(d.get("version",""), d.get("status",""))' <<<"$body"
 # 检查通过后用公网入口把关键静态资源（br+gzip 两种变体）各拉一遍；失败不阻断
 # 部署（缓存会由后续真实请求填充），只写日志。
 warm_edge_cache() {
-  local av base path enc ok=0 fail=0 deadline
-  deadline=$((SECONDS + 30))
+  local av base path enc tmpdir ok fail
   av=$(sed -n 's/^const assetVersion = "\([0-9a-f]*\)"$/\1/p' "$SRC/internal/httpserver/asset_version_generated.go" 2>/dev/null | head -1 || true)
   if [[ -z $av ]]; then
     log "边缘预热跳过：未读取 assetVersion"
@@ -197,20 +196,24 @@ warm_edge_cache() {
     /static/legacy/pages/profile.render.js /static/legacy/pages/detail.render.js
     /static/legacy/pages/group.render.js
   )
+  tmpdir=$(mktemp -d /tmp/yxq-warm.XXXXXX) || { log "边缘预热跳过：mktemp 失败"; return 0; }
+  # 6 路并发（每请求 --max-time 4s）：28 个资源典型 ~3-8s 完成，避免串行等满
+  # 跨洋 RTT 触发 deadline；失败不阻断部署。
   for path in "${paths[@]}"; do
     for enc in br gzip; do
-      if (( SECONDS >= deadline )); then
-        fail=$((fail + 1))
-        continue
-      fi
-      if curl -fsS --max-time "$WARM_TIMEOUT" -H "Accept-Encoding: $enc" \
-        -o /dev/null "$base$path?v=$av" 2>/dev/null; then
-        ok=$((ok + 1))
-      else
-        fail=$((fail + 1))
-      fi
+      printf '%s|%s\n' "$enc" "$base$path?v=$av"
     done
-  done
+  done | xargs -P 6 -I{} bash -c '
+    spec=$1; enc=${spec%%|*}; url=${spec#*|}
+    if curl -fsS --max-time "$2" -H "Accept-Encoding: $enc" -o /dev/null "$url" 2>/dev/null; then
+      echo ok
+    else
+      echo fail
+    fi
+  ' _ '{}' "$WARM_TIMEOUT" >"$tmpdir/results" 2>/dev/null || true
+  ok=$(grep -c '^ok$' "$tmpdir/results" 2>/dev/null || true)
+  fail=$(grep -c '^fail$' "$tmpdir/results" 2>/dev/null || true)
+  rm -rf "$tmpdir"
   log "边缘预热完成：ok=$ok fail=$fail assetVersion=$av"
   return 0
 }

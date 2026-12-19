@@ -232,6 +232,9 @@ func TestIntegrationMigrationUpgradeFromV5(t *testing.T) {
 	if got := migrationRecordName(t, ctx, database, 18); got != "recommendation_retention_vacuum" {
 		t.Fatalf("migration 18 name = %q", got)
 	}
+	if got := migrationRecordName(t, ctx, database, 19); got != "weekly_recommendations_archive_owner" {
+		t.Fatalf("migration 19 name = %q", got)
+	}
 	var archiveExists bool
 	if err := database.pool.QueryRow(ctx,
 		`SELECT to_regclass('public.weekly_recommendations_archive') IS NOT NULL`).Scan(&archiveExists); err != nil || !archiveExists {

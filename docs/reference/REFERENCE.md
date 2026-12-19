@@ -343,6 +343,7 @@ sources: []
 | 0016 | `0016_face_margins.sql` | 0016: 黑边裁切边距（相对原图比例，0~1，v1 faces.tb/lr）。 |
 | 0017 | `0017_data_consistency_guards.sql` | 0017: 数据一致性护栏。 |
 | 0018 | `0018_recommendation_retention_vacuum.sql` | 0018: 周推荐保留期 / autovacuum 阈值 / 冗余索引清理。 |
+| 0019 | `0019_weekly_recommendations_archive_owner.sql` | 0019: 0018 的归档表由迁移连接（root）创建，staging 应用角色 yxq 需要写权限。 |
 
 ## 6. make targets
 
