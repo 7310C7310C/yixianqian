@@ -2341,7 +2341,7 @@ const _hoisted_16 = {
 }
 const _hoisted_17 = /*#__PURE__*/_createElementVNode("div", { style: {"font-size":"44px","margin-bottom":"12px"} }, "🌸", -1 /* HOISTED */)
 const _hoisted_18 = /*#__PURE__*/_createElementVNode("div", { style: {"font-size":"16px","color":"#323233"} }, "暂时还没有可选的 TA", -1 /* HOISTED */)
-const _hoisted_19 = /*#__PURE__*/_createElementVNode("div", { style: {"font-size":"13px","color":"#969799","margin-top":"8px"} }, "对方报名（或现场签到）后就会出现在这里", -1 /* HOISTED */)
+const _hoisted_19 = /*#__PURE__*/_createElementVNode("div", { style: {"font-size":"13px","color":"var(--yxq-muted-ink)","margin-top":"8px"} }, "对方报名（或现场签到）后就会出现在这里", -1 /* HOISTED */)
 const _hoisted_20 = [
   _hoisted_17,
   _hoisted_18,
@@ -2352,7 +2352,7 @@ const _hoisted_22 = {
   key: 0,
   style: {"text-align":"center","padding":"40px 20px"}
 }
-const _hoisted_23 = /*#__PURE__*/_createElementVNode("div", { style: {"font-size":"15px","color":"#969799"} }, "没有找到匹配的人", -1 /* HOISTED */)
+const _hoisted_23 = /*#__PURE__*/_createElementVNode("div", { style: {"font-size":"15px","color":"var(--yxq-muted-ink)"} }, "没有找到匹配的人", -1 /* HOISTED */)
 const _hoisted_24 = ["onTouchend", "onClick"]
 const _hoisted_25 = {
   class: "signup-sheet-avatar",
@@ -2697,7 +2697,7 @@ const _hoisted_6 = {
   key: 1,
   class: "group-result-header"
 }
-const _hoisted_7 = { style: {"color":"#969799","font-size":"14px"} }
+const _hoisted_7 = { style: {"color":"var(--yxq-muted-ink)","font-size":"14px"} }
 const _hoisted_8 = { class: "group-number" }
 const _hoisted_9 = { key: 3 }
 const _hoisted_10 = {
@@ -2825,7 +2825,7 @@ const _hoisted_6 = {
   key: 1,
   class: "group-result-header"
 }
-const _hoisted_7 = { style: {"color":"#969799","font-size":"14px"} }
+const _hoisted_7 = { style: {"color":"var(--yxq-muted-ink)","font-size":"14px"} }
 const _hoisted_8 = { class: "group-number" }
 const _hoisted_9 = { key: 3 }
 const _hoisted_10 = /*#__PURE__*/_createElementVNode("div", {
@@ -2964,7 +2964,7 @@ window.__YXQ_PAGES__['onetoone_result'] = render;
 })();
 
 (function () {
-const { resolveComponent: _resolveComponent, createVNode: _createVNode, createTextVNode: _createTextVNode, createElementVNode: _createElementVNode, withCtx: _withCtx, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, toDisplayString: _toDisplayString, createBlock: _createBlock, Fragment: _Fragment } = Vue;
+const { resolveComponent: _resolveComponent, createVNode: _createVNode, createTextVNode: _createTextVNode, withModifiers: _withModifiers, withKeys: _withKeys, createElementVNode: _createElementVNode, withCtx: _withCtx, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, toDisplayString: _toDisplayString, createBlock: _createBlock, Fragment: _Fragment } = Vue;
 const _hoisted_1 = { key: "activity_detail" }
 const _hoisted_2 = { class: "page" }
 const _hoisted_3 = {
@@ -3006,7 +3006,7 @@ const _hoisted_17 = {
 }
 const _hoisted_18 = /*#__PURE__*/_createElementVNode("div", null, [
   /*#__PURE__*/_createElementVNode("div", { style: {"font-size":"16px","font-weight":"500"} }, "✏️ 志愿选择"),
-  /*#__PURE__*/_createElementVNode("div", { style: {"font-size":"13px","color":"#969799","margin-top":"4px"} }, "选择你心仪的TA，最多7个志愿（随时可改）")
+  /*#__PURE__*/_createElementVNode("div", { style: {"font-size":"13px","color":"var(--yxq-muted-ink)","margin-top":"4px"} }, "选择你心仪的TA，最多7个志愿（随时可改）")
 ], -1 /* HOISTED */)
 const _hoisted_19 = {
   key: 2,
@@ -3019,7 +3019,7 @@ const _hoisted_20 = {
 }
 const _hoisted_21 = /*#__PURE__*/_createElementVNode("div", null, [
   /*#__PURE__*/_createElementVNode("div", { style: {"font-size":"16px","font-weight":"500"} }, "✏️ 志愿选择"),
-  /*#__PURE__*/_createElementVNode("div", { style: {"font-size":"13px","color":"#969799","margin-top":"4px"} }, "本活动需现场签到后才能填志愿，请联系管理员")
+  /*#__PURE__*/_createElementVNode("div", { style: {"font-size":"13px","color":"var(--yxq-muted-ink)","margin-top":"4px"} }, "本活动需现场签到后才能填志愿，请联系管理员")
 ], -1 /* HOISTED */)
 const _hoisted_22 = {
   class: "activity-body",
@@ -3027,7 +3027,7 @@ const _hoisted_22 = {
 }
 const _hoisted_23 = /*#__PURE__*/_createElementVNode("div", null, [
   /*#__PURE__*/_createElementVNode("div", { style: {"font-size":"16px","font-weight":"500"} }, "🎉 查看分组结果"),
-  /*#__PURE__*/_createElementVNode("div", { style: {"font-size":"13px","color":"#969799","margin-top":"4px"} }, "看看你和谁一组")
+  /*#__PURE__*/_createElementVNode("div", { style: {"font-size":"13px","color":"var(--yxq-muted-ink)","margin-top":"4px"} }, "看看你和谁一组")
 ], -1 /* HOISTED */)
 const _hoisted_24 = {
   class: "activity-body",
@@ -3035,7 +3035,7 @@ const _hoisted_24 = {
 }
 const _hoisted_25 = /*#__PURE__*/_createElementVNode("div", null, [
   /*#__PURE__*/_createElementVNode("div", { style: {"font-size":"16px","font-weight":"500"} }, "💬 查看我的必聊"),
-  /*#__PURE__*/_createElementVNode("div", { style: {"font-size":"13px","color":"#969799","margin-top":"4px"} }, "看看你的必聊对象，点「留言」即标记已聊")
+  /*#__PURE__*/_createElementVNode("div", { style: {"font-size":"13px","color":"var(--yxq-muted-ink)","margin-top":"4px"} }, "看看你的必聊对象，点「留言」即标记已聊")
 ], -1 /* HOISTED */)
 
 function render(_ctx, _cache) {
@@ -3047,11 +3047,17 @@ function render(_ctx, _cache) {
   return (_openBlock(), _createElementBlock("div", _hoisted_1, [
     _createElementVNode("div", {
       class: "back-nav",
-      onClick: _cache[0] || (_cache[0] = (...args) => (_ctx.handleBack && _ctx.handleBack(...args)))
+      role: "button",
+      tabindex: "0",
+      onClick: _cache[0] || (_cache[0] = (...args) => (_ctx.handleBack && _ctx.handleBack(...args))),
+      onKeydown: [
+        _cache[1] || (_cache[1] = _withKeys(_withModifiers((...args) => (_ctx.handleBack && _ctx.handleBack(...args)), ["prevent"]), ["enter"])),
+        _cache[2] || (_cache[2] = _withKeys(_withModifiers((...args) => (_ctx.handleBack && _ctx.handleBack(...args)), ["prevent"]), ["space"]))
+      ]
     }, [
       _createVNode(_component_van_icon, { name: "arrow-left" }),
       _createTextVNode(" 返回 ")
-    ]),
+    ], 32 /* NEED_HYDRATION */),
     _createElementVNode("div", _hoisted_2, [
       (_ctx.activityDetailLoading)
         ? (_openBlock(), _createElementBlock("div", _hoisted_3, [
@@ -3069,13 +3075,14 @@ function render(_ctx, _cache) {
                     ? (_openBlock(), _createElementBlock("div", {
                         key: 0,
                         class: "activity-poster-wrap",
-                        onClick: _cache[1] || (_cache[1] = (...args) => (_ctx.viewPoster && _ctx.viewPoster(...args)))
+                        onClick: _cache[4] || (_cache[4] = (...args) => (_ctx.viewPoster && _ctx.viewPoster(...args)))
                       }, [
                         _createElementVNode("img", {
                           src: _ctx.currentActivity.poster,
                           class: "activity-poster clickable",
-                          alt: ""
-                        }, null, 8 /* PROPS */, _hoisted_5)
+                          alt: "",
+                          onError: _cache[3] || (_cache[3] = $event => (_ctx.retryImg($event, 2, ()=>{ _ctx.currentActivity.poster='' })))
+                        }, null, 40 /* PROPS, NEED_HYDRATION */, _hoisted_5)
                       ]))
                     : _createCommentVNode("v-if", true),
                   _createElementVNode("div", _hoisted_6, [
@@ -3116,7 +3123,7 @@ function render(_ctx, _cache) {
                                 type: "primary",
                                 color: "#ff6b81",
                                 size: "small",
-                                onClick: _cache[2] || (_cache[2] = $event => (_ctx.currentActivity.my_signup ? _ctx.cancelSignup() : _ctx.onSignupClick())),
+                                onClick: _cache[5] || (_cache[5] = $event => (_ctx.currentActivity.my_signup ? _ctx.cancelSignup() : _ctx.onSignupClick())),
                                 loading: _ctx.actionLoading
                               }, {
                                 default: _withCtx(() => [
@@ -3171,7 +3178,7 @@ function render(_ctx, _cache) {
               ? (_openBlock(), _createElementBlock("div", {
                   key: 1,
                   class: "activity-card",
-                  onClick: _cache[3] || (_cache[3] = $event => (_ctx.goGroupSelect(_ctx.currentActivity.record_id))),
+                  onClick: _cache[6] || (_cache[6] = $event => (_ctx.goGroupSelect(_ctx.currentActivity.record_id))),
                   style: {"cursor":"pointer"}
                 }, [
                   _createElementVNode("div", _hoisted_17, [
@@ -3197,7 +3204,7 @@ function render(_ctx, _cache) {
               ? (_openBlock(), _createElementBlock("div", {
                   key: 3,
                   class: "activity-card",
-                  onClick: _cache[4] || (_cache[4] = $event => (_ctx.goGroupResult(_ctx.currentActivity.record_id))),
+                  onClick: _cache[7] || (_cache[7] = $event => (_ctx.goGroupResult(_ctx.currentActivity.record_id))),
                   style: {"cursor":"pointer"}
                 }, [
                   _createElementVNode("div", _hoisted_22, [
@@ -3213,7 +3220,7 @@ function render(_ctx, _cache) {
               ? (_openBlock(), _createElementBlock("div", {
                   key: 4,
                   class: "activity-card",
-                  onClick: _cache[5] || (_cache[5] = $event => (_ctx.goOnetooneResult(_ctx.currentActivity.record_id))),
+                  onClick: _cache[8] || (_cache[8] = $event => (_ctx.goOnetooneResult(_ctx.currentActivity.record_id))),
                   style: {"cursor":"pointer"}
                 }, [
                   _createElementVNode("div", _hoisted_24, [

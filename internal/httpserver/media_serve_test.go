@@ -256,3 +256,20 @@ func TestThumbVariantCandidatesDedupe(t *testing.T) {
 		t.Fatalf("candidates(1280)=%v", got)
 	}
 }
+
+func TestServeThumbVariantRedirectCacheControlIsPrivate(t *testing.T) {
+	app := testMediaApp(fakeMediaStore{getErr: media.ErrObjectNotFound})
+	m := mediaObjectFixture("m1")
+	m.Width = 2000
+	rec := httptest.NewRecorder()
+	app.serveThumbRequest(rec, httptest.NewRequest(http.MethodGet, "/cards/photo/m1?size=thumb&w=768", nil), m)
+	if rec.Code != http.StatusFound {
+		t.Fatalf("status = %d, want 302", rec.Code)
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "private, max-age=86400" {
+		t.Fatalf("redirect cache-control = %q, want private, max-age=86400", got)
+	}
+	if strings.Contains(rec.Header().Get("Cache-Control"), "public") {
+		t.Fatalf("authorized media redirect must not be public: %q", rec.Header().Get("Cache-Control"))
+	}
+}

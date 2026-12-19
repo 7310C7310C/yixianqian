@@ -129,3 +129,34 @@ func TestAdminTemplatesRender(t *testing.T) {
 		})
 	}
 }
+
+// 403/500 等非登录类管理错误页不显示「重新登录」，也不重复错误文案。
+func TestAdminErrorTemplateControlsRelogin(t *testing.T) {
+	tpl, err := LoadTemplates()
+	if err != nil {
+		t.Fatalf("load templates: %v", err)
+	}
+	var buf bytes.Buffer
+	message := "你没有执行此操作的权限。"
+	err = tpl.Render(&buf, "admin_error", PageData{
+		Title: "权限不足", Error: message, ActiveNav: "admin",
+		Data: adminErrorData{Relogin: false},
+	})
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	html := buf.String()
+	if strings.Contains(html, "重新登录") {
+		t.Fatal("403 admin error page must not offer re-login")
+	}
+	if got := strings.Count(html, message); got != 1 {
+		t.Fatalf("error message rendered %d times, want 1", got)
+	}
+	tplErr := tpl.Render(&buf, "admin_error", PageData{
+		Title: "登录已过期", Error: "登录状态已失效", ActiveNav: "admin",
+		Data: adminErrorData{Relogin: true},
+	})
+	if tplErr != nil {
+		t.Fatalf("render relogin: %v", tplErr)
+	}
+}

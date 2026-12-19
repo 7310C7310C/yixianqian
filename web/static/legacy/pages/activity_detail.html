@@ -1,5 +1,5 @@
 <div key="activity_detail">
-  <div class="back-nav" @click="handleBack">
+  <div class="back-nav" role="button" tabindex="0" @click="handleBack" @keydown.enter.prevent="handleBack" @keydown.space.prevent="handleBack">
     <van-icon name="arrow-left"></van-icon> 返回
   </div>
   <div class="page">
@@ -9,7 +9,7 @@
     <template v-else>
     <div class="activity-card" v-if="currentActivity" style="overflow:hidden;">
       <div v-if="currentActivity.poster" class="activity-poster-wrap" @click="viewPoster">
-        <img :src="currentActivity.poster" class="activity-poster clickable" alt="">
+        <img :src="currentActivity.poster" class="activity-poster clickable" alt="" @error="retryImg($event, 2, ()=>{ currentActivity.poster='' })">
       </div>
       <div class="activity-body">
         <h3>{{ currentActivity.name }}</h3>
@@ -44,7 +44,7 @@
       <div class="activity-body" style="display:flex; justify-content:space-between; align-items:center;">
         <div>
           <div style="font-size:16px; font-weight:500;">✏️ 志愿选择</div>
-          <div style="font-size:13px; color:#969799; margin-top:4px;">选择你心仪的TA，最多7个志愿（随时可改）</div>
+          <div style="font-size:13px; color:var(--yxq-muted-ink); margin-top:4px;">选择你心仪的TA，最多7个志愿（随时可改）</div>
         </div>
         <van-icon name="arrow" color="#ff6b81"></van-icon>
       </div>
@@ -53,7 +53,7 @@
       <div class="activity-body" style="display:flex; justify-content:space-between; align-items:center;">
         <div>
           <div style="font-size:16px; font-weight:500;">✏️ 志愿选择</div>
-          <div style="font-size:13px; color:#969799; margin-top:4px;">本活动需现场签到后才能填志愿，请联系管理员</div>
+          <div style="font-size:13px; color:var(--yxq-muted-ink); margin-top:4px;">本活动需现场签到后才能填志愿，请联系管理员</div>
         </div>
         <van-icon name="lock" color="#c8c9cc"></van-icon>
       </div>
@@ -62,7 +62,7 @@
       <div class="activity-body" style="display:flex; justify-content:space-between; align-items:center;">
         <div>
           <div style="font-size:16px; font-weight:500;">🎉 查看分组结果</div>
-          <div style="font-size:13px; color:#969799; margin-top:4px;">看看你和谁一组</div>
+          <div style="font-size:13px; color:var(--yxq-muted-ink); margin-top:4px;">看看你和谁一组</div>
         </div>
         <van-icon name="arrow" color="#ff6b81"></van-icon>
       </div>
@@ -71,7 +71,7 @@
       <div class="activity-body" style="display:flex; justify-content:space-between; align-items:center;">
         <div>
           <div style="font-size:16px; font-weight:500;">💬 查看我的必聊</div>
-          <div style="font-size:13px; color:#969799; margin-top:4px;">看看你的必聊对象，点「留言」即标记已聊</div>
+          <div style="font-size:13px; color:var(--yxq-muted-ink); margin-top:4px;">看看你的必聊对象，点「留言」即标记已聊</div>
         </div>
         <van-icon name="arrow" color="#ff6b81"></van-icon>
       </div>

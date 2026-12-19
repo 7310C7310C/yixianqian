@@ -763,6 +763,8 @@ const yxqApp = createApp({
     // 喜欢卡片
     const cards = ref([]);
     const loadingCards = ref(false);
+    const cardsLoadError = ref('');   // 牌堆加载失败提示：保留旧卡并提供重试入口
+    let cardsSeq = 0;                 // 牌堆请求序号：筛选/强制重载后丢弃过期响应
     const cardIndex = ref(0);
     const showSwipeGuide = ref(false); // 牵线左右滑动新手引导，仅首次显示一次
     const SWIPE_GUIDE_KEY = 'yxq_swipe_guide_v1';
@@ -943,13 +945,21 @@ const yxqApp = createApp({
         txFlush();
       }catch(e){}
     }
+    let txErrSeen = {};
     function txReportError(type, message){
       try{
+        // 未登录静默：避免把匿名/登录前错误塞进队列，也避免泄露请求细节
+        if(!user.value) return;
+        const msg = String(message == null ? '' : message).slice(0, 200);
         const now = Date.now();
         txErrTimes = txErrTimes.filter(ts => now - ts < 60000);
         if(txErrTimes.length >= TX_ERR_LIMIT) return;
+        const key = String(type || 'error') + '|' + msg;
+        if(txErrSeen[key] && now - txErrSeen[key] < 3000) return;   // 同类错误短时间去重，防刷屏挤掉其它诊断
+        if(Object.keys(txErrSeen).length > 40) txErrSeen = {};
+        txErrSeen[key] = now;
         txErrTimes.push(now);
-        txQueueEvent('error', {type, message: String(message == null ? '' : message).slice(0, 200)});
+        txQueueEvent('error', {type: String(type || 'error'), message: msg});
       }catch(e){}
     }
     setInterval(txFlush, TX_FLUSH_MS);
@@ -998,9 +1008,31 @@ const yxqApp = createApp({
         }
       }catch(e){}
     });
+    // 只上报路径（去掉 query/hash），不把任何完整 URL/参数/响应体写进诊断
+    function txErrorPath(raw){
+      try{
+        if(!raw) return '';
+        const u = new URL(String(raw), location.href);
+        return (u.pathname || '').slice(0, 160);
+      }catch(_){
+        return String(raw || '').split(/[?#]/)[0].slice(0, 160);
+      }
+    }
+    // capture=true：同时捕获 img/script/link 等资源加载错误（不冒泡）与运行时错误
     window.addEventListener('error', (e) => {
-      try{ txReportError('error', e.message || (e.error && e.error.message) || 'error'); }catch(_){}
-    });
+      try{
+        const t = e && e.target;
+        if(t && t !== window && t !== document && t.tagName){
+          const tag = String(t.tagName || '').toLowerCase();
+          if(tag === 'img' || tag === 'script' || tag === 'link' || tag === 'iframe' || tag === 'video' || tag === 'audio' || tag === 'source'){
+            const path = txErrorPath(t.currentSrc || t.src || t.href || '');
+            txReportError('resource', tag + (path ? ' ' + path : ''));
+            return;
+          }
+        }
+        txReportError('error', (e && e.message) || (e && e.error && e.error.message) || 'error');
+      }catch(_){}
+    }, true);
     window.addEventListener('unhandledrejection', (e) => {
       try{
         const r = e.reason;
@@ -1319,6 +1351,7 @@ const yxqApp = createApp({
     const loadingWishTargets = ref(false);
     let wishSearchTimer = null;
     let wishSearchLastQ = null; // 已拉过的关键词：进心愿步骤时会先主动拉一次空关键词，避免 watcher 再重复请求
+    let wishSeq = 0;             // 心愿搜索请求序号：丢弃旧关键词/旧请求响应
 
     // 兑换记录
     const showRedemptions = ref(false);
@@ -1503,11 +1536,21 @@ const yxqApp = createApp({
     // 心愿搜索：停顿 300ms 再打接口，边打字边发会把接口打满
     async function loadWishTargets() {
       const q = wishQuery.value.trim();
+      const seq = ++wishSeq;
       wishSearchLastQ = q;
       loadingWishTargets.value = true;
-      try { const data = await api('/api/points/wish-targets?q=' + encodeURIComponent(q)); wishTargets.value = data.list || []; }
-      catch(e) { vant.showToast(e.message); }
-      loadingWishTargets.value = false;
+      try {
+        const data = await api('/api/points/wish-targets?q=' + encodeURIComponent(q));
+        // 关键词已变/已有更新请求：旧响应丢弃，避免把旧关键词结果写进当前列表
+        if (seq !== wishSeq || wishQuery.value.trim() !== q) return;
+        wishTargets.value = data.list || [];
+      } catch(e) {
+        if (seq !== wishSeq || wishQuery.value.trim() !== q) return;
+        // 失败保留旧列表，不把已有结果清空；只提示当前请求
+        vant.showToast((e && e.message) || '搜索失败，请重试');
+      } finally {
+        if (seq === wishSeq) loadingWishTargets.value = false;
+      }
     }
     watch(wishQuery, () => {
       if (wishSearchTimer) clearTimeout(wishSearchTimer);
@@ -1608,6 +1651,9 @@ const yxqApp = createApp({
     const profileData = ref({});
     const profileLoaded = ref(false);
     const loadingProfileDetail = ref(false);
+    let profileLoadPromise = null;       // 资料加载单飞队列：门禁/资料页共用，避免并发重复拉
+    const gateProfileLoading = ref(false);// 门禁跳转资料编辑前：先确保资料加载完成
+    const gateProfileError = ref('');
     const showIdInvalidDialog = ref(false);
     const idInvalidCountdown = ref(5);
     const showRegionInvalidDialog = ref(false);
@@ -1804,6 +1850,8 @@ const yxqApp = createApp({
     const uploadProgress = ref(0);
     const uploadStage = ref(''); // '' | 'compress' | 'upload' | 'process'
     const faceChecking = ref(false); // 上传后人脸检测中：此时红字隐藏，显示检测中
+    let faceTimer = null;            // 人脸轮询组件级句柄：离页/卸载/重入前必须清理
+    let facePollSeq = 0;             // 轮询序号：清掉定时器后仍可能回包，用序号丢弃旧响应
     const profilePhotos = ref([]);
     const profilePhotosThumb = ref([]);
     const regionProvinces = ref([]);
@@ -1877,18 +1925,32 @@ const yxqApp = createApp({
       page.value = 'profile_edit';
     }
     function pickPhoto() { if (uploadingPhoto.value) return; if (photoInput.value) photoInput.value.click(); }
+    function stopFacePolling() {
+      facePollSeq++;
+      if (faceTimer) { clearInterval(faceTimer); faceTimer = null; }
+      faceChecking.value = false;
+    }
     function pollFaceResult() {
       // 上传/删除后 has_face 仍 false 时轮询最终态，达标即隐去红字；最多约20秒
+      stopFacePolling();
+      if (page.value !== 'profile_edit' || profileData.value.has_face !== false) return;
+      const seq = facePollSeq;
       faceChecking.value = true;
       let facePolls = 0;
-      const faceTimer = setInterval(async()=>{
+      faceTimer = setInterval(async()=>{
+        if (seq !== facePollSeq || page.value !== 'profile_edit' || profileData.value.has_face !== false) {
+          if (seq === facePollSeq) stopFacePolling();
+          return;
+        }
         facePolls++;
         try{
           const d=await api('/api/profile');
+          if (seq !== facePollSeq || page.value !== 'profile_edit') return;
           if(typeof d.has_face==='boolean'){ profileData.value.has_face=d.has_face; }
-          if(d.has_face===true || facePolls>=10){ clearInterval(faceTimer); faceChecking.value=false; }
+          if(d.has_face===true || facePolls>=10) stopFacePolling();
         }catch(_){
-          if(facePolls>=10){ clearInterval(faceTimer); faceChecking.value=false; }
+          if (seq !== facePollSeq) return;
+          if(page.value !== 'profile_edit' || facePolls>=10) stopFacePolling();
         }
       }, 2000);
     }
@@ -2131,9 +2193,9 @@ const yxqApp = createApp({
         } else if (code === 'password_not_set') {
           showPhonePasswordDialog.value = false;
           vant.showToast('该账号尚未设置密码，请联络管理员修改手机号');
-        } else if (code === 'phone_taken') {
+        } else if (code === 'phone_taken' || code === 'account_conflict') {
           showPhonePasswordDialog.value = false;
-          vant.showToast(e.message || '该手机号已被其他账号使用');
+          vant.showToast(e.message || '提交的信息与已有账号冲突，请检查后重试');
         } else if (currentPassword && code === 'rate_limited') {
           phonePasswordError.value = e.message || '密码尝试过于频繁，请稍后再试';
         } else if (currentPassword && showPhonePasswordDialog.value) {
@@ -2270,6 +2332,8 @@ const yxqApp = createApp({
     const userDetail = ref(null);
     const userDetailFrom = ref('home');
     const userDetailFromSheet = ref(false); // 是否从报名名单弹层进入他人资料页，用于返回时重开名单
+    let userDetailSeq = 0;                  // 资料请求序号：切人/离页后旧响应不得覆盖
+    let userDetailTarget = '';              // 当前资料请求目标 openid
     // 纯阅览入口（志愿选择/分组结果/必聊结果）：只看资料与照片，不显示喜欢/点赞
     const userDetailHideActions = computed(() => ['group_select', 'group_result', 'onetoone_result'].includes(userDetailFrom.value));
     // 他人资料页「喜欢TA」按钮门禁：以后端 can_like 为准（单身异性、非自己、未喜欢过）；
@@ -2322,6 +2386,8 @@ const yxqApp = createApp({
     }
     async function togglePraise(u) {
       if (!u || !u.openid || praiseBusy.value) return;
+      // 他人资料页：只允许作用在当前 userDetail，旧请求/旧对象不得误点赞
+      if (page.value === 'user_detail' && (!userDetail.value || userDetail.value.openid !== u.openid)) return;
       // item/cache 的 praised 可能比 /praise/me 快照新；显示用同一组合，动作也用它。
       const wasPraised = !!(u.praised || praisedSet.value.has(u.openid));
       // 今日额度已用完：直接弹限额说明，别先弹「点赞成功」再被后端 400 打回。
@@ -2484,6 +2550,18 @@ const yxqApp = createApp({
       };
 
       const method = String(options.method || 'GET').toUpperCase();
+      // 失败上报只带方法/路径/状态（或失败类别），不带响应体/参数/敏感信息；未登录由 txReportError 静默
+      const reportFailure = (err) => {
+        try {
+          const path = String(url || '').split('?')[0].split('#')[0].slice(0, 160);
+          let status = '';
+          if (err && typeof err.status === 'number' && err.status > 0) status = String(err.status);
+          else if (err && err.timeout) status = 'timeout';
+          else if (err && err.nonJson) status = 'non-json';
+          else if (err && err.network) status = 'network';
+          txReportError('api', method + ' ' + path + (status ? ' -> ' + status : ''));
+        } catch (_) {}
+      };
       try {
         return await attempt();
       } catch(first) {
@@ -2493,6 +2571,7 @@ const yxqApp = createApp({
           || first.status === 502 || first.status === 503 || first.status === 504;
         if (method !== 'GET' || first.timeout || !retryable) {
           handleApiAuthError(first, options);
+          reportFailure(first);
           throw first;
         }
         await new Promise(r => setTimeout(r, 300));
@@ -2501,6 +2580,7 @@ const yxqApp = createApp({
         } catch(second) {
           // 二次失败仍抛第一次的错误，保留原文案/status/code
           handleApiAuthError(first, options);
+          reportFailure(second && (second.status || second.timeout || second.nonJson || second.network) ? second : first);
           throw first;
         }
       }
@@ -2927,8 +3007,7 @@ const yxqApp = createApp({
         await loadCardsOverview(true);
         return;
       }
-      cards.value = [];
-      cardIndex.value = 0;
+      // 不在请求前清空 cards：失败时保留旧卡，成功后由 loadCards 原子替换
       await loadCards(true);
     }
 
@@ -2946,8 +3025,7 @@ const yxqApp = createApp({
         await loadCardsOverview(true);
         return;
       }
-      cards.value = [];
-      cardIndex.value = 0;
+      // 不在请求前清空 cards：失败时保留旧卡，成功后由 loadCards 原子替换
       await loadCards(true);
     }
     // 筛选面板打开时对齐基线：面板里改的算「未应用」，关闭/返回时拦截
@@ -3023,15 +3101,19 @@ const yxqApp = createApp({
     async function loadCards(force) {
       if (cards.value.length && !force) return; // 缓存
       if (force) cardsPageCache.clear();
+      const seq = ++cardsSeq;
       loadingCards.value = true;
+      cardsLoadError.value = '';
       try {
         const data = await api('/api/cards' + cardsQuery() + 'offset=0&limit=' + deckLimitParam(0));
+        if (seq !== cardsSeq) return;   // 过期响应（后续筛选/重载已发出）丢弃
         // 已喜欢的人保留在牌堆（liked=true 置灰），justLiked 覆盖快照刷新窗口；
         // 无筛选时 deckPage 会把 home 缓存的本人卡放回首位。
         const page = deckPage(0, data);
         cards.value = page.cards;
         cardsTotal.value = page.total;
         cardsVersion.value = (page.version != null ? page.version : null);
+        cardsLoadError.value = '';
         cardsStart.value = 0;
         cardIndex.value = 0; photoIndex.value = 0;
         sharpPhotos.value = {};
@@ -3040,8 +3122,15 @@ const yxqApp = createApp({
         scheduleSharpPhoto();
         maybeShowSwipeGuide();
       }
-      catch(e) { vant.showToast(e.message); }
-      loadingCards.value = false;
+      catch(e) {
+        if (seq !== cardsSeq) return;
+        // 失败保留旧 cards（不先清空），提供可重试提示；当前无卡时模板展示错误与「重新加载」按钮
+        cardsLoadError.value = (e && e.message) || '加载失败，请重试';
+        vant.showToast(cardsLoadError.value + (cards.value.length ? '，可点上方重试' : ''));
+      }
+      finally {
+        if (seq === cardsSeq) loadingCards.value = false;
+      }
     }
     // ===== 全览模式 =====
     function overviewMeta(item) {
@@ -4001,6 +4090,13 @@ const yxqApp = createApp({
       cardsLoadingMore.value = false;
     }
     function onPhotoError() { clearTimeout(photoLoadingTimer); photoLoading.value = false; }
+    // 图片最终失败（重试耗尽）记录：模板用 v-if 回退占位/首字，避免破图；按 URL 去重避免无限重试
+    const failedImgUrls = ref({});
+    function isImgFailed(url) { return !!(url && failedImgUrls.value[url]); }
+    function markImgFailed(url) {
+      if (!url) return;
+      try { failedImgUrls.value = { ...failedImgUrls.value, [url]: true }; } catch (_) {}
+    }
     // 弱网图片自愈：加载失败自动重试（逐次加 _r 穿透坏缓存），仍失败才执行 done（如清空占位）
     function retryImg(e, tries, done) {
       try {
@@ -4934,6 +5030,8 @@ const yxqApp = createApp({
       if (currentActivity.value && currentActivity.value.poster) viewerOpen([currentActivity.value.poster], 0);
     }
     function openPhotoViewerForUser(u) {
+      // 他人资料页大图只认当前 userDetail，避免过期对象/旧请求造成看错人
+      if (page.value === 'user_detail' && (!userDetail.value || !u || u.openid !== userDetail.value.openid)) return;
       const photos = u.photos || (u.photo ? [u.photo] : []);
       viewerOpen(photos, 0, u.photos_thumb || [], u.photos_meta);
     }
@@ -5159,7 +5257,12 @@ const yxqApp = createApp({
     // /admin 的 CSP 是 style-src 'self'：主题走同源外部样式表 + class，禁止注入
     // <style> 或 inline style，否则 staging 会报 CSP console error。
     const EMBED_THEME_LINK_ID = 'yxq-embed-theme';
-    const EMBED_THEME_HREF = '/static/embed-admin.css?v=1';
+    // 主题 CSS 版本跟随壳注入的 assetVersion（或当前脚本 URL 的 v=），避免写死 ?v=1 命中旧缓存
+    function embedThemeHref() {
+      var v = '';
+      try { v = window.__ASSET_VERSION__ || window.yxqAssetVersion || ''; } catch (e) {}
+      return '/static/embed-admin.css' + (v ? '?v=' + encodeURIComponent(v) : '');
+    }
     function applyEmbedTheme(doc) {
       return new Promise((resolve) => {
         if (!doc || !doc.documentElement) { resolve(); return; }
@@ -5183,7 +5286,7 @@ const yxqApp = createApp({
             link = doc.createElement('link');
             link.id = EMBED_THEME_LINK_ID;
             link.rel = 'stylesheet';
-            link.href = EMBED_THEME_HREF;
+            link.href = embedThemeHref();
             head.appendChild(link);
           }
           if (link.sheet) { done(); return; }
@@ -5260,6 +5363,21 @@ const yxqApp = createApp({
       } catch(e) { vant.showToast(e.message); }
       loadingSignups.value = false;
     }
+    // 开始一次他人资料请求：记录目标与序号；响应回来必须仍在该页且仍是最新请求
+    function beginUserDetailRequest(openid) {
+      userDetailTarget = openid || '';
+      return ++userDetailSeq;
+    }
+    function isCurrentUserDetailRequest(seq, openid) {
+      return seq === userDetailSeq && page.value === 'user_detail' &&
+        userDetailTarget === (openid || '');
+    }
+    function applyUserDetailResponse(seq, openid, data) {
+      if (!isCurrentUserDetailRequest(seq, openid)) return;
+      // 在途喜欢快照有 60s 滞后：刚喜欢过的人进资料页也隐藏按钮
+      if (data && (data.liked || justLiked.has(openid))) { data.liked = true; data.can_like = false; }
+      userDetail.value = data;
+    }
     async function openUserDetail(openid) {
       // 先记下来路：关闭名单弹层与跳资料页会同时触发 watcher，同时 push+back 会互相踩踏，
       // 由名单 watcher 凭此标记跳过 back（只保留资料页的 push），栈保持 [详情, 名单, 资料] 供返回重开名单
@@ -5268,12 +5386,13 @@ const yxqApp = createApp({
       userDetailFrom.value = 'activity_detail';
       page.value = 'user_detail';
       userDetail.value = null;
+      const seq = beginUserDetailRequest(openid);
       try {
         const data = await api('/api/users/' + openid + '/public');
-        // 在途喜欢快照有 60s 滞后：刚喜欢过的人进资料页也隐藏按钮
-        if (data && (data.liked || justLiked.has(openid))) { data.liked = true; data.can_like = false; }
-        userDetail.value = data;
-      } catch(e) { vant.showToast(e.message); }
+        applyUserDetailResponse(seq, openid, data);
+      } catch(e) {
+        if (isCurrentUserDetailRequest(seq, openid)) vant.showToast(e.message);
+      }
     }
     async function openUserDetailFromPage(openid, from) {
       // 从志愿选择/分组结果/必聊结果进入：不经过报名名单弹层（否则返回会命中名单重开特例）
@@ -5281,12 +5400,13 @@ const yxqApp = createApp({
       userDetailFrom.value = from;
       page.value = 'user_detail';
       userDetail.value = null;
+      const seq = beginUserDetailRequest(openid);
       try {
         const data = await api('/api/users/' + openid + '/public');
-        // 在途喜欢快照有 60s 滞后：刚喜欢过的人进资料页也隐藏按钮
-        if (data && (data.liked || justLiked.has(openid))) { data.liked = true; data.can_like = false; }
-        userDetail.value = data;
-      } catch(e) { vant.showToast(e.message); }
+        applyUserDetailResponse(seq, openid, data);
+      } catch(e) {
+        if (isCurrentUserDetailRequest(seq, openid)) vant.showToast(e.message);
+      }
     }
     function openUserDetailFromGs(openid) {
       return openUserDetailFromPage(openid, 'group_select');
@@ -5391,6 +5511,8 @@ const yxqApp = createApp({
     }
     function openLikeDialogForUser(u) {
       if (!u || !u.openid) return;
+      // 他人资料页：喜欢操作必须针对当前 userDetail，不使用旧响应里的对象
+      if (page.value === 'user_detail' && (!userDetail.value || userDetail.value.openid !== u.openid)) return;
       if (u.is_self || (u.user_id && user.value && u.user_id === user.value.user_id)) {
         vant.showToast('不能喜欢自己');
         return;
@@ -5833,22 +5955,37 @@ const yxqApp = createApp({
     }
 
     // 我的资料
+    // 确保完整资料（含 editable 字段）已加载：门禁直达编辑/资料页共用同一单飞请求，
+    // 避免 profileData 为空时打开 profile_edit 得到空白表单。
+    async function ensureProfileLoaded() {
+      if (profileLoaded.value) return true;
+      if (profileLoadPromise) return profileLoadPromise;
+      profileLoadPromise = (async () => {
+        try {
+          const data = await api('/api/profile');
+          profileData.value = data;
+          profileLoaded.value = true;
+          if (user.value && typeof data.id_valid === 'boolean') user.value.id_valid = data.id_valid;
+          if (user.value && typeof data.has_face === 'boolean') user.value.has_face = data.has_face;
+          if (user.value && typeof data.region_invalid === 'boolean') user.value.region_invalid = data.region_invalid;
+          return true;
+        } catch (e) {
+          vant.showToast((e && e.message) || '资料加载失败，请重试');
+          return false;
+        } finally {
+          profileLoadPromise = null;
+        }
+      })();
+      return profileLoadPromise;
+    }
     async function openProfileDetail() {
       if (profileLoaded.value) { page.value = 'profile_detail'; return; } // 已加载则直接展示缓存
       page.value = 'profile_detail'; // 先切页，加载态先行（接口慢时用户点了入口却像没反应）
       loadingProfileDetail.value = true;
       try {
-        const data = await api('/api/profile');
-        profileData.value = data;
-        profileLoaded.value = true;
-        if (user.value && typeof data.id_valid === 'boolean') user.value.id_valid = data.id_valid;
-        if (user.value && typeof data.has_face === 'boolean') user.value.has_face = data.has_face;
-        if (user.value && typeof data.region_invalid === 'boolean') user.value.region_invalid = data.region_invalid;
-      }
-      catch(e) {
-        vant.showToast(e.message);
+        const ok = await ensureProfileLoaded();
         // 没有任何旧数据可展示时退回上一页，不停留在空资料页（有旧数据则保留展示）
-        if (!Object.keys(profileData.value || {}).length && page.value === 'profile_detail') handleBack();
+        if (!ok && !Object.keys(profileData.value || {}).length && page.value === 'profile_detail') handleBack();
       }
       finally { loadingProfileDetail.value = false; }
     }
@@ -5903,9 +6040,51 @@ const yxqApp = createApp({
         passwordSubmitting.value = false;
       }
     }
+    function resetGateDialogState(){
+      gateProfileLoading.value = false;
+      gateProfileError.value = '';
+    }
+    // 门禁（身份证/地区/人脸）跳转资料编辑前先确保资料已加载：失败保持门禁层并提示重试，
+    // 成功才打开 profile_edit，避免 profileData 为空导致空白表单无法补填。
+    async function openProfileEditFromGate(){
+      if (gateProfileLoading.value) return;
+      if (page.value === 'profile_edit') {
+        showIdInvalidDialog.value = false;
+        showRegionInvalidDialog.value = false;
+        showFaceInvalidDialog.value = false;
+        return;
+      }
+      gateProfileLoading.value = true;
+      gateProfileError.value = '';
+      try {
+        const ok = await ensureProfileLoaded();
+        // 加载期间用户 Esc 关闭了门禁层：不再强行打开资料编辑
+        if (!showIdInvalidDialog.value && !showRegionInvalidDialog.value && !showFaceInvalidDialog.value) return;
+        if (!ok) {
+          gateProfileError.value = '资料加载失败，请点击「立即去修改」重试';
+          return;
+        }
+        showIdInvalidDialog.value = false;
+        showRegionInvalidDialog.value = false;
+        showFaceInvalidDialog.value = false;
+        if (page.value !== 'profile_edit') openProfileEdit();
+      } finally {
+        gateProfileLoading.value = false;
+      }
+    }
+    function closeGateDialogsByEsc(){
+      if(idInvalidTimer){ clearInterval(idInvalidTimer); idInvalidTimer = null; }
+      if(regionInvalidTimer){ clearInterval(regionInvalidTimer); regionInvalidTimer = null; }
+      if(faceInvalidTimer){ clearInterval(faceInvalidTimer); faceInvalidTimer = null; }
+      gateProfileLoading.value = false;
+      showIdInvalidDialog.value = false;
+      showRegionInvalidDialog.value = false;
+      showFaceInvalidDialog.value = false;
+    }
     function startIdInvalidOverlay(){
       if(showIdInvalidDialog.value) return;
       if(page.value === 'profile_edit') return;
+      resetGateDialogState();
       showIdInvalidDialog.value = true;
       idInvalidCountdown.value = 5;
       if(idInvalidTimer) clearInterval(idInvalidTimer);
@@ -5914,8 +6093,7 @@ const yxqApp = createApp({
         if(idInvalidCountdown.value <= 0){
           clearInterval(idInvalidTimer);
           idInvalidTimer = null;
-          showIdInvalidDialog.value = false;
-          if(page.value !== 'profile_edit') openProfileEdit();
+          if(page.value !== 'profile_edit') goIdInvalidNow();
         }
       }, 1000);
     }
@@ -5974,6 +6152,7 @@ const yxqApp = createApp({
       // Already on the fix surface (gate click opens profile_detail → edit);
       // late 403 responses from cards must not pop the overlay again.
       if(page.value === 'profile_edit' || page.value === 'profile_detail') return;
+      resetGateDialogState();
       showRegionInvalidDialog.value = true;
       regionInvalidCountdown.value = 5;
       if(regionInvalidTimer) clearInterval(regionInvalidTimer);
@@ -5982,26 +6161,23 @@ const yxqApp = createApp({
         if(regionInvalidCountdown.value <= 0){
           clearInterval(regionInvalidTimer);
           regionInvalidTimer = null;
-          showRegionInvalidDialog.value = false;
           if(page.value !== 'profile_edit') goRegionInvalidNow();
         }
       }, 1000);
     }
-    function goRegionInvalidNow(){
+    async function goRegionInvalidNow(){
       if(regionInvalidTimer){ clearInterval(regionInvalidTimer); regionInvalidTimer=null; }
-      showRegionInvalidDialog.value = false;
-      if (profileLoaded.value) { openProfileEdit(); return; }
-      openProfileDetail().then(() => openProfileEdit());
+      await openProfileEditFromGate();
     }
-    function goIdInvalidNow(){
+    async function goIdInvalidNow(){
       if(idInvalidTimer){ clearInterval(idInvalidTimer); idInvalidTimer=null; }
-      showIdInvalidDialog.value = false;
-      openProfileEdit();
+      await openProfileEditFromGate();
     }
     // —— 人脸照片门禁（本人照片需至少 1 张可检出人脸，否则仅可进修改资料）——
     function startFaceInvalidOverlay(){
       if(showFaceInvalidDialog.value) return;
       if(page.value === 'profile_edit') return;
+      resetGateDialogState();
       showFaceInvalidDialog.value = true;
       faceInvalidCountdown.value = 5;
       if(faceInvalidTimer) clearInterval(faceInvalidTimer);
@@ -6010,8 +6186,7 @@ const yxqApp = createApp({
         if(faceInvalidCountdown.value <= 0){
           clearInterval(faceInvalidTimer);
           faceInvalidTimer = null;
-          showFaceInvalidDialog.value = false;
-          if(page.value !== 'profile_edit') openProfileEdit();
+          if(page.value !== 'profile_edit') goFaceInvalidNow();
         }
       }, 1000);
     }
@@ -6031,10 +6206,9 @@ const yxqApp = createApp({
         if(valid === false) startFaceInvalidOverlay();
       }catch(e){}
     }
-    function goFaceInvalidNow(){
+    async function goFaceInvalidNow(){
       if(faceInvalidTimer){ clearInterval(faceInvalidTimer); faceInvalidTimer=null; }
-      showFaceInvalidDialog.value = false;
-      openProfileEdit();
+      await openProfileEditFromGate();
     }
     // 分组
     async function goGroupSelect(activityId) {
@@ -6512,6 +6686,9 @@ const yxqApp = createApp({
     }
     watch(page, (p, old) => {
       syncMe(); // 静默对账爱心余额（机器人延迟扣/退，切页时收敛显示）
+      // 离页清理：人脸轮询定时器/在途资料响应不得带到别页
+      if (p !== 'profile_edit') stopFacePolling();
+      if (p !== 'user_detail') { userDetailSeq++; userDetailTarget = ''; }
       // 活动管理台：离开详情页时清弹层与定时器（不取消后端 job）
       if (p !== 'group_detail') {
         gaConfirmShow.value = false; gaUnknownShow.value = false;
@@ -6693,6 +6870,7 @@ const yxqApp = createApp({
     const msgText = ref('');
     const replyTarget = ref(null);
     let msgLoadedFor = null;  // 已加载留言的卡片 openid（切卡片前不重复请求）
+    let msgSeq = 0;           // 卡片留言请求序号：切卡/重载后丢弃旧卡响应
     function buildThreadedMessages(list) {
       const source = list || [];
       const ids = new Set(source.map(m => m.id));
@@ -6720,17 +6898,24 @@ const yxqApp = createApp({
       const c = currentCard.value;
       if (!c || !c.openid) return;
       if (!force && msgLoadedFor === c.openid) return;
+      const seq = ++msgSeq;
+      const oid = c.openid;
       msgLoading.value = true;
       try {
-        const data = await api('/api/messages?target=' + encodeURIComponent(c.openid));
+        const data = await api('/api/messages?target=' + encodeURIComponent(oid));
+        // 快速切卡/重载：旧卡的响应必须丢弃，避免串留言与角标
+        if (seq !== msgSeq || !currentCard.value || currentCard.value.openid !== oid) return;
         messages.value = data.messages || [];
-        msgLoadedFor = c.openid;
-        // 同步 tab 上的留言数角标，避免快照滞后
-        if (cards.value[cardIndex.value]) cards.value[cardIndex.value].msg_count = messages.value.length;
+        msgLoadedFor = oid;
+        // 同步 tab 上的留言数角标，避免快照滞后（按 openid 找当前卡，不信任索引）
+        const idx = cards.value.findIndex(c => c && c.openid === oid);
+        if (idx >= 0) cards.value[idx].msg_count = messages.value.length;
       } catch (e) {
-        messages.value = [];
+        // 过期请求失败不碰当前卡留言；当前卡失败保留旧/空列表并提示，不误清别人的 messages
+        if (seq !== msgSeq || !currentCard.value || currentCard.value.openid !== oid) return;
+        vant.showToast((e && e.message) || '留言加载失败，请重试');
       } finally {
-        msgLoading.value = false;
+        if (seq === msgSeq) msgLoading.value = false;
       }
     }
     function switchCardTab(tab) {
@@ -6751,11 +6936,13 @@ const yxqApp = createApp({
       userDetailFrom.value = 'cards';
       page.value = 'user_detail';
       userDetail.value = null;
+      const seq = beginUserDetailRequest(oid);
       try {
         const data = await api('/api/users/' + oid + '/public');
-        if (data && (data.liked || justLiked.has(oid))) { data.liked = true; data.can_like = false; }
-        userDetail.value = data;
-      } catch(e) { vant.showToast(e.message); }
+        applyUserDetailResponse(seq, oid, data);
+      } catch(e) {
+        if (isCurrentUserDetailRequest(seq, oid)) vant.showToast(e.message);
+      }
     }
     async function sendMessage() {
       if (msgSending.value) return false;
@@ -7287,6 +7474,7 @@ const yxqApp = createApp({
     // 真换人前的草稿拦截由 cardsMsg 守卫（switchCard/筛选应用）负责，这里清的是已确认离开后的残值。
     watch(() => (currentCard.value && currentCard.value.openid) || null, () => {
       switchCardTab('profile');
+      msgSeq++;   // 换卡即作废旧卡留言响应（随后重载时再递增）
       messages.value = [];
       msgLoadedFor = null;
       replyTarget.value = null;
@@ -7428,6 +7616,74 @@ const yxqApp = createApp({
       } catch (_) {}
     }, { deep: true });
 
+    // ===== 无障碍：自定义浮层的焦点进入/还原与 Esc 关闭 =====
+    const overlayFocusStack = [];
+    function focusableInOverlay(root){
+      if (!root) return null;
+      return root.querySelector('[data-autofocus]')
+        || root.querySelector('input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled]), a[href], [role="button"][tabindex]:not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])')
+        || root;
+    }
+    function watchOverlayDialog(showRef, id) {
+      watch(showRef, (open) => {
+        if (open) {
+          const active = document.activeElement;
+          overlayFocusStack.push({
+            id: id,
+            el: active && active !== document.body && active !== document.documentElement ? active : null
+          });
+          nextTick(() => {
+            const root = document.getElementById(id);
+            if (!root) return;
+            const target = focusableInOverlay(root);
+            if (target && target.focus) {
+              try { target.focus({ preventScroll: true }); } catch (_) { try { target.focus(); } catch (_) {} }
+            }
+          });
+        } else {
+          for (let i = overlayFocusStack.length - 1; i >= 0; i--) {
+            if (overlayFocusStack[i].id !== id) continue;
+            const rec = overlayFocusStack.splice(i, 1)[0];
+            const target = rec && rec.el;
+            if (target && target.focus && document.contains(target)) {
+              try { target.focus({ preventScroll: true }); } catch (_) { try { target.focus(); } catch (_) {} }
+            }
+            break;
+          }
+        }
+      });
+    }
+    watchOverlayDialog(showPhonePasswordDialog, 'phone-pw-dialog');
+    watchOverlayDialog(showUnsavedConfirm, 'unsaved-confirm-dialog');
+    watchOverlayDialog(showIdInvalidDialog, 'id-invalid-dialog');
+    watchOverlayDialog(showRegionInvalidDialog, 'region-invalid-dialog');
+    watchOverlayDialog(showFaceInvalidDialog, 'face-invalid-dialog');
+    // Esc 只处理本站自定义遮罩层；Vant 的 dialog/popup 继续由 Vant 自己处理（不抢默认行为）。
+    // 同时为只加了 role=button/role=tab 的模板节点兜底 Enter/Space 激活（已有显式 keydown 的因 preventDefault 不会重复）。
+    function onA11yKeydown(e) {
+      if (!e || e.defaultPrevented) return;
+      if (e.key === 'Escape' || e.key === 'Esc') {
+        if (showUnsavedConfirm.value) { e.preventDefault(); cancelLeaveConfirm(); return; }
+        if (showPhonePasswordDialog.value) { e.preventDefault(); cancelPhonePassword(); return; }
+        if (showIdInvalidDialog.value || showRegionInvalidDialog.value || showFaceInvalidDialog.value) {
+          e.preventDefault();
+          closeGateDialogsByEsc();
+          return;
+        }
+        return;
+      }
+      if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
+        const t = e.target;
+        if (!t || !t.closest) return;
+        if (t.closest('input, textarea, select, button, a[href], [contenteditable="true"]')) return;
+        const el = t.closest('[role="button"][tabindex], [role="tab"][tabindex], [role="radio"][tabindex], [role="checkbox"][tabindex]');
+        if (!el || el.getAttribute('aria-disabled') === 'true' || el.hasAttribute('disabled')) return;
+        e.preventDefault();
+        try { el.click(); } catch (_) {}
+      }
+    }
+    document.addEventListener('keydown', onA11yKeydown);
+
     onMounted(() => {
       window.__YXQ_APP_MOUNTED__ = true;
       window.__YXQ_LOAD_HOME_STARTED__ = false;
@@ -7467,6 +7723,11 @@ const yxqApp = createApp({
 
     onUnmounted(() => {
       stopNotificationSync();
+      stopFacePolling();
+      document.removeEventListener('keydown', onA11yKeydown);
+      if (idInvalidTimer) { clearInterval(idInvalidTimer); idInvalidTimer = null; }
+      if (regionInvalidTimer) { clearInterval(regionInvalidTimer); regionInvalidTimer = null; }
+      if (faceInvalidTimer) { clearInterval(faceInvalidTimer); faceInvalidTimer = null; }
       try {
         if (window.visualViewport) window.visualViewport.removeEventListener('resize', onViewportCropChange);
         window.removeEventListener('orientationchange', onViewportCropChange);
@@ -8059,11 +8320,13 @@ const yxqApp = createApp({
       userDetailFromSheet.value = false;
       userDetailFrom.value = (page.value === 'group_roster') ? 'group_roster' : 'group_detail';
       page.value = 'user_detail'; userDetail.value = null;
+      const seq = beginUserDetailRequest(openid);
       try {
         const data = await api('/api/users/' + openid + '/public');
-        if (data && (data.liked || justLiked.has(openid))) { data.liked = true; data.can_like = false; }
-        userDetail.value = data;
-      } catch(e) { vant.showToast(gaMsg(e, '资料没载出来，再试一次')); }
+        applyUserDetailResponse(seq, openid, data);
+      } catch(e) {
+        if (isCurrentUserDetailRequest(seq, openid)) vant.showToast(gaMsg(e, '资料没载出来，再试一次'));
+      }
     }
     function openGaResetConfirm() {
       gaConfirmInput.value = '';
@@ -8687,11 +8950,22 @@ const yxqApp = createApp({
     }
 
     async function legacyLogout() {
-      stopNotificationSync();
       try {
         const csrf = (document.cookie.match(/(?:^|; )yxq_csrf=([^;]*)/) || [])[1] || '';
-        await fetch('/legacy/api/logout', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': csrf, 'X-Requested-With': 'XMLHttpRequest' } });
-      } catch (e) {}
+        const resp = await fetch('/legacy/api/logout', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'X-CSRF-Token': csrf, 'X-Requested-With': 'XMLHttpRequest' }
+        });
+        if (!resp.ok) {
+          // 退出失败：保持登录态与现有同步，提示后不跳转
+          vant.showToast('退出登录失败，请稍后重试');
+          return;
+        }
+      } catch (e) {
+        vant.showToast('退出登录失败，请检查网络后重试');
+        return;
+      }
+      stopNotificationSync();
       window.location.href = '/login?logged_out=1';
     }
 
@@ -8711,7 +8985,7 @@ const yxqApp = createApp({
       isAttendancePresent, isActivityEnded, canSelfSignin, showSelfSigninFor, signinBeforeFillBlocked,
       isDetailCheckedIn, detailSigninBlocked, activityDetailLoading,
       openActivity, doSignup, cancelSignup, onSignupClick, confirmPay, showPayDialog,
-      cards, cardsTotal, cardsStart, loadingCards, currentCard, cardIndex, photoIndex, photoSlideDir, currentPhotoUrl, currentPhotoList, photoSrc, photoLoading,
+      cards, cardsTotal, cardsStart, loadingCards, cardsLoadError, loadCards, currentCard, cardIndex, photoIndex, photoSlideDir, currentPhotoUrl, currentPhotoList, photoSrc, photoLoading,
       overviewItems, overviewTotal, overviewLoading, overviewHasMore, overviewError,
       overviewMeta, overviewPhotosOf, overviewPhotoOf, onOverviewScroll, loadMoreOverview, retryOverviewMore, reloadCardsOverview, openCardsOverview,
       onOverviewTileClick, ovGestureStart, ovGestureMove, ovGestureEnd, ovGestureCancel,
@@ -8731,6 +9005,7 @@ const yxqApp = createApp({
       filter, overviewFilter, activeFilter, ovHasActiveFilter, educationOptions, incomeOptions, showFilter, hasActiveFilter, toggleMultiTag, resetFilter, applyFilter, onFilterEnter, requestCloseFilter,
       filterProvinces, onProvinceTouchStart, onProvinceTouchMove, onProvinceTouchEnd,
       showIdInvalidDialog, idInvalidCountdown, goIdInvalidNow, guardTabChange,
+      gateProfileLoading, gateProfileError,
       showRegionInvalidDialog, regionInvalidCountdown, goRegionInvalidNow,
       regionProvinces, regionCities, regionAreas, onRegionProvince, onRegionCity, onRegionArea,
       showFaceInvalidDialog, faceInvalidCountdown, goFaceInvalidNow,
@@ -8779,7 +9054,7 @@ const yxqApp = createApp({
       gsCanSubmit,
       goGroupSelect, reloadGroupCandidates, dismissGsNotice, isSelected, gsRowTouchStart, gsRowTouchEnd, gsRowClick,
       toggleChoice, removeChoiceToast, moveChoice, submitChoices, goGroupResult, switchGroupRound,
-      onPhotoError, onPhotoLoad, retryImg, photoPositions, recalcPhotoPosition,
+      onPhotoError, onPhotoLoad, retryImg, isImgFailed, markImgFailed, photoPositions, recalcPhotoPosition,
       cardTab, cardTabDir, switchCardTab, messages, msgLoading, msgSending, msgText, replyTarget, threadedMessages, currentMsgCount,
       myMessagesList, loadingMyMessages, deleteMyMessage, refreshMyMessagesCount,
       receivedMessagesList, loadingReceivedMessages, loadReceivedMessages, markMessagesRead,

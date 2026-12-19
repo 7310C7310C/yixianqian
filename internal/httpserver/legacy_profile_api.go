@@ -185,7 +185,7 @@ func (a *App) handleLegacyProfileUpdate(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		if inUse {
-			legacyErrorCode(w, http.StatusConflict, "id_card_taken", "此身份证号已被其他账号使用")
+			legacyErrorCode(w, http.StatusConflict, accountConflictCode, accountConflictMessage)
 			return
 		}
 		sealed, serr := sealIDCard(a.cfg.PIIKey(), normalized)
@@ -217,10 +217,10 @@ func (a *App) handleLegacyProfileUpdate(w http.ResponseWriter, r *http.Request) 
 		legacyError(w, http.StatusBadRequest, invalid.Message)
 		return
 	case errors.Is(err, db.ErrPhoneConflict):
-		legacyErrorCode(w, http.StatusConflict, "phone_taken", "手机号码已被其他账号使用")
+		legacyErrorCode(w, http.StatusConflict, accountConflictCode, accountConflictMessage)
 		return
 	case errors.Is(err, db.ErrIDCardConflict):
-		legacyErrorCode(w, http.StatusConflict, "id_card_taken", "此身份证号已被其他账号使用")
+		legacyErrorCode(w, http.StatusConflict, accountConflictCode, accountConflictMessage)
 		return
 	case errors.Is(err, db.ErrNotFound):
 		legacyError(w, http.StatusNotFound, "用户不存在")
@@ -828,6 +828,10 @@ func (a *App) legacyProfileGate(w http.ResponseWriter, r *http.Request, user db.
 	}
 	if err != nil {
 		legacyServerError(a, w, r, err, "legacy profile gate failed")
+		return db.Profile{}, false
+	}
+	if profileIsObserver(profile) {
+		legacyError(w, http.StatusForbidden, "观察员账号仅可浏览，不能提交反馈。")
 		return db.Profile{}, false
 	}
 	if !profileCanBrowse(profile) {

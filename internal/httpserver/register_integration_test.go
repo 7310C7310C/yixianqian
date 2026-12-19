@@ -281,8 +281,8 @@ func TestIntegrationHTTPRegisterFlow(t *testing.T) {
 	}
 	dupBody := readBody(t, resp)
 	assertHanFreePublicBody(t, dupBody)
-	if catalog := registerCatalogFromBody(t, dupBody); catalog.Text["page.error"] == "" {
-		t.Fatal("duplicate re-render lost the error message")
+	if catalog := registerCatalogFromBody(t, dupBody); catalog.Text["page.error"] != accountConflictMessage {
+		t.Fatalf("duplicate re-render error = %q, want %q", catalog.Text["page.error"], accountConflictMessage)
 	}
 	var samePhone int
 	if err := env.conn.QueryRow(ctx, `SELECT count(*) FROM users WHERE phone = $1`, phone).
@@ -291,6 +291,32 @@ func TestIntegrationHTTPRegisterFlow(t *testing.T) {
 	}
 	if samePhone != 1 {
 		t.Fatalf("users with phone = %d", samePhone)
+	}
+
+	// Duplicate ID card with a fresh phone must return the exact same generic
+	// 409 copy (no phone/ID enumeration) and create no account.
+	dupID := newWSClient(t, env.server.URL)
+	dupIDCSRF := dupID.pageCSRF("/register")
+	phone2 := randomHTTPPhone(t)
+	dupIDFields := validRegisterValues(t, phone2, idCard, birthday)
+	dupIDFields.Set("csrf_token", dupIDCSRF)
+	resp = postRegisterMultipart(t, dupID, dupIDFields,
+		[][]byte{testJPEG(t), testJPEG(t), testJPEG(t)})
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("duplicate id status = %d body=%s", resp.StatusCode, readBody(t, resp))
+	}
+	dupIDBody := readBody(t, resp)
+	assertHanFreePublicBody(t, dupIDBody)
+	if catalog := registerCatalogFromBody(t, dupIDBody); catalog.Text["page.error"] != accountConflictMessage {
+		t.Fatalf("duplicate id error = %q, want %q", catalog.Text["page.error"], accountConflictMessage)
+	}
+	var dupIDUsers int
+	if err := env.conn.QueryRow(ctx, `SELECT count(*) FROM users WHERE phone = $1`, phone2).
+		Scan(&dupIDUsers); err != nil {
+		t.Fatal(err)
+	}
+	if dupIDUsers != 0 {
+		t.Fatalf("duplicate ID created %d user(s)", dupIDUsers)
 	}
 
 	// Log out, then log in while pending: the login lands on the review page.

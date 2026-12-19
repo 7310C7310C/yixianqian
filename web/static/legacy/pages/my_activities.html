@@ -16,7 +16,7 @@
             <van-tag type="primary" :color="isActivityEnded(act) ? '#a94f5c' : 'var(--yxq-brand-ink)'">{{ act.status }}</van-tag>
           </div>
           <div style="font-size:13px; color:#48484a;">{{ activityListTime(act) }}</div>
-          <div style="font-size:13px; color:#969799;">📍 {{ act.location || '待定' }}</div>
+          <div style="font-size:13px; color:var(--yxq-muted-ink);">📍 {{ act.location || '待定' }}</div>
         </div>
         <!-- 志愿/结果入口与「活动」页卡片一致（模式开关控制；随时可改、签到未到置灰+提示） -->
         <div class="activity-body" style="padding-top:0;">

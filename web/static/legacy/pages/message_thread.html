@@ -1,5 +1,5 @@
 <div key="message_thread" class="thread-page">
-  <div class="back-nav" @click="handleBack">
+  <div class="back-nav" role="button" tabindex="0" @click="handleBack" @keydown.enter.prevent="handleBack" @keydown.space.prevent="handleBack">
     <van-icon name="arrow-left"></van-icon> 返回
   </div>
 
@@ -7,7 +7,7 @@
     <div class="thread-card">
       <div class="thread-head">
         <div class="thread-avatar" @click="openUserDetailFromPage(messageThread.target_ref, 'message_thread')">
-          <img v-if="messageThread.target_avatar" :src="messageThread.target_avatar" alt="">
+          <img v-if="messageThread.target_avatar && !isImgFailed(messageThread.target_avatar)" :src="messageThread.target_avatar" alt="" @error="retryImg($event, 2, ()=>{ markImgFailed(messageThread.target_avatar) })">
           <span v-else>{{ (messageThread.target_name || '?')[0] }}</span>
         </div>
         <div class="thread-head-main" @click="openUserDetailFromPage(messageThread.target_ref, 'message_thread')">
@@ -29,7 +29,7 @@
               :data-thread-mid="m.id" @click="replyThreadTo(m, m)">
               <div class="msg-head">
                 <div class="msg-avatar-sm msg-avatar-click" @click.stop="openUserDetailFromPage(m.author_openid, 'message_thread')">
-                  <img v-if="m.author_avatar" :src="m.author_avatar" alt="">
+                  <img v-if="m.author_avatar && !isImgFailed(m.author_avatar)" :src="m.author_avatar" alt="" @error="retryImg($event, 2, ()=>{ markImgFailed(m.author_avatar) })">
                   <span v-else class="msg-avatar-sm-fallback">{{ (m.author_nickname || '?')[0] }}</span>
                 </div>
                 <span class="msg-author">{{ m.author_nickname }}<span v-if="m.author_uid"> · {{ m.author_uid }}</span></span>
@@ -48,7 +48,7 @@
               :data-thread-mid="r.id" @click="replyThreadTo(r, m)">
               <div class="msg-head">
                 <div class="msg-avatar-sm msg-avatar-click" @click.stop="openUserDetailFromPage(r.author_openid, 'message_thread')">
-                  <img v-if="r.author_avatar" :src="r.author_avatar" alt="">
+                  <img v-if="r.author_avatar && !isImgFailed(r.author_avatar)" :src="r.author_avatar" alt="" @error="retryImg($event, 2, ()=>{ markImgFailed(r.author_avatar) })">
                   <span v-else class="msg-avatar-sm-fallback">{{ (r.author_nickname || '?')[0] }}</span>
                 </div>
                 <span class="msg-author">{{ r.author_nickname }}<span v-if="r.author_uid"> · {{ r.author_uid }}</span></span>

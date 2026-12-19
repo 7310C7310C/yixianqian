@@ -1,12 +1,32 @@
 package httpserver
 
 import (
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/7310C7310C/yixianqian/internal/auth"
+	"github.com/7310C7310C/yixianqian/internal/config"
 )
+
+func newAdminRenderTestApp(t *testing.T) *App {
+	t.Helper()
+	tpl, err := LoadTemplates()
+	if err != nil {
+		t.Fatalf("load templates: %v", err)
+	}
+	return &App{
+		tpl:  tpl,
+		log:  slog.New(slog.NewTextHandler(io.Discard, nil)),
+		csrf: auth.NewCSRF([]byte(strings.Repeat("k", 32)), time.Hour),
+		cfg:  config.Config{},
+	}
+}
 
 // 管理台只有 SPA 一个入口：浏览器顶层 document 导航（含 /admin?embed=1、POST）
 // 一律 303 回 /?admin=1，且在鉴权之前返回——不渲染管理台、不跳登录页。
@@ -110,25 +130,53 @@ func TestAdminHTMLMediaAllowsDocumentNavigation(t *testing.T) {
 	}
 }
 
-// iframe、?embed=1 与无 header（测试/API/CLI）行为不变：直接走 SSR 鉴权，
-// 未登录应跳登录页且 next 保留原路径。
+// iframe 内未登录（含缺 cookie）：渲染管理台错误页并给出 Relogin 链接，
+// 不能 303 到 /?login=1（会被 frame-ancestors 'none' 拒绝成空白）。
+// 无 header（测试/API/CLI）与 ?embed=1 无 header 保持登录跳转且 next 保留原路径。
 func TestAdminHTMLIframeAndHeaderlessRenderSSR(t *testing.T) {
-	app := &App{}
+	app := newAdminRenderTestApp(t)
 	handler := app.adminHTML("", func(w http.ResponseWriter, _ *http.Request, _ adminAccess) {
 		w.WriteHeader(http.StatusOK)
 	})
 
-	cases := []struct {
+	iframeCases := []struct {
+		name   string
+		target string
+	}{
+		{"iframe", "/admin/users"},
+		{"iframe embed", "/admin?embed=1"},
+	}
+	for _, tc := range iframeCases {
+		req := httptest.NewRequest(http.MethodGet, tc.target, nil)
+		req.Header.Set("Sec-Fetch-Dest", "iframe")
+		rec := httptest.NewRecorder()
+		handler(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("%s: status = %d, want 401 admin error page", tc.name, rec.Code)
+		}
+		if loc := rec.Header().Get("Location"); loc != "" {
+			t.Fatalf("%s: unexpected redirect %q", tc.name, loc)
+		}
+		body := rec.Body.String()
+		for _, want := range []string{`class="admin-topbar"`, "需要登录", "重新登录", `target="_top"`} {
+			if !strings.Contains(body, want) {
+				t.Fatalf("%s: admin error page missing %q: %s", tc.name, want, body)
+			}
+		}
+		if got := strings.Count(body, "请先登录后再打开管理台。"); got != 1 {
+			t.Fatalf("%s: error message repeated %d times, want 1", tc.name, got)
+		}
+	}
+
+	redirectCases := []struct {
 		name   string
 		target string
 		dest   string
 	}{
-		{"iframe", "/admin/users", "iframe"},
-		{"iframe embed", "/admin?embed=1", "iframe"},
 		{"embed without header", "/admin?embed=1", ""},
 		{"no header (tests/api)", "/admin", ""},
 	}
-	for _, tc := range cases {
+	for _, tc := range redirectCases {
 		req := httptest.NewRequest(http.MethodGet, tc.target, nil)
 		if tc.dest != "" {
 			req.Header.Set("Sec-Fetch-Dest", tc.dest)
@@ -145,5 +193,78 @@ func TestAdminHTMLIframeAndHeaderlessRenderSSR(t *testing.T) {
 		if want := "/?login=1&next=" + url.QueryEscape(tc.target); loc != want {
 			t.Fatalf("%s: location = %q, want %q", tc.name, loc, want)
 		}
+	}
+}
+
+// native_admin 的 framing 放宽必须由服务端在验证管理员角色后授予：
+// 匿名走登录跳转且不 SAMEORIGIN；普通登录用户 303 回 / 且无放宽；
+// 有管理角色的用户 iframe 请求仍 200 + SAMEORIGIN/frame-ancestors 'self'。
+func TestIntegrationNativeAdminRequiresAdminRole(t *testing.T) {
+	env := setupProfileHTTPEnv(t)
+	plain, plainClient := env.createUser(t, "U-NATPLAIN", "普通视角用户", "active", "user")
+	adminUser, adminClient := env.createUser(t, "U-NATADMIN", "活动管理用户", "active", "user")
+	cleanupHTTPUsers(t, env, plain.ID, adminUser.ID)
+	if changed, err := env.database.AssignAdminRole(env.ctx, adminUser.ID, "activity_manager", true); err != nil || !changed {
+		t.Fatalf("assign activity_manager: changed=%v err=%v", changed, err)
+	}
+	path := "/app?native_admin=1&p=group_admin"
+
+	assertStrictFraming := func(name string, resp *http.Response) {
+		t.Helper()
+		if got := resp.Header.Get("X-Frame-Options"); got != "DENY" {
+			t.Fatalf("%s X-Frame-Options = %q, want DENY", name, got)
+		}
+		if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "frame-ancestors 'none'") {
+			t.Fatalf("%s CSP = %q, want frame-ancestors 'none'", name, csp)
+		}
+	}
+
+	// 匿名：仍走现有登录跳转，且不得拿到放宽的 frame 头。
+	anon := newWSClient(t, env.server.URL)
+	resp := anon.get(path)
+	body := readBody(t, resp)
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("anonymous status = %d, want 303 body=%s", resp.StatusCode, body)
+	}
+	if loc := resp.Header.Get("Location"); loc != "/?login=1&next=/" {
+		t.Fatalf("anonymous location = %q, want /?login=1&next=/", loc)
+	}
+	assertStrictFraming("anonymous", resp)
+
+	// 普通登录用户：直接 303 回 /，不得拿到 SAMEORIGIN/CSP 放宽。
+	req, err := http.NewRequest(http.MethodGet, plainClient.base+path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Sec-Fetch-Dest", "iframe")
+	resp = plainClient.do(req)
+	body = readBody(t, resp)
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("plain user status = %d, want 303 body=%s", resp.StatusCode, body)
+	}
+	if loc := resp.Header.Get("Location"); loc != "/" {
+		t.Fatalf("plain user location = %q, want /", loc)
+	}
+	assertStrictFraming("plain user", resp)
+
+	// 管理员 iframe：200 且保持 SAMEORIGIN / frame-ancestors 'self'。
+	req, err = http.NewRequest(http.MethodGet, adminClient.base+path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Sec-Fetch-Dest", "iframe")
+	resp = adminClient.do(req)
+	body = readBody(t, resp)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("admin status = %d, want 200 body=%s", resp.StatusCode, body)
+	}
+	if got := resp.Header.Get("X-Frame-Options"); got != "SAMEORIGIN" {
+		t.Fatalf("admin X-Frame-Options = %q, want SAMEORIGIN", got)
+	}
+	if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "frame-ancestors 'self'") {
+		t.Fatalf("admin CSP = %q, want frame-ancestors 'self'", csp)
+	}
+	if !strings.Contains(body, `window.__YXQ_AUTHENTICATED__=true;`) {
+		t.Fatal("admin /app body missing authenticated shell flag")
 	}
 }

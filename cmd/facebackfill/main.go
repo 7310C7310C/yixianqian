@@ -75,8 +75,12 @@ func run() error {
 	if err := database.Ping(ctx); err != nil {
 		return err
 	}
-	if err := database.Migrate(ctx, logger); err != nil {
-		return err
+	// AUTO_MIGRATE=false 时由部署流程（bin/migrate）负责迁移；运维 CLI 不得
+	// 绕过发布顺序抢先套用 schema，查询/写入失败会按实际错误返回。
+	if cfg.AutoMigrate {
+		if err := database.Migrate(ctx, logger); err != nil {
+			return err
+		}
 	}
 
 	// 单实例保护：两批 backfill 同时跑会重复下载 R2、重复占 CPU，并与线上
@@ -119,6 +123,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	probe.ModelPath = cfg.FaceModelPath
 	// 腾讯云照片合规判定在回填里默认关闭：1000+ 张历史照片会按次计费，
 	// 只有显式 TENCENT_FACE_BACKFILL=true 才启用（TENCENT_FACE_ENABLED 只
 	// 控制上传路径）。回填工具用 fail-fast：开了开关却缺凭证或初始化失败

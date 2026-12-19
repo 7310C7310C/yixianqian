@@ -236,6 +236,176 @@
   }
 
   /* ------------------------------------------------------------------------
+     轻提示 / 提交锁 / 剪贴板兜底
+     ---------------------------------------------------------------------- */
+  var toastTimer = null;
+
+  function showToast(message) {
+    var el = document.querySelector('.admin-toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'admin-toast';
+      el.setAttribute('role', 'status');
+      el.setAttribute('aria-live', 'polite');
+      document.body.appendChild(el);
+    }
+    el.textContent = String(message || '');
+    el.classList.add('is-show');
+    if (toastTimer) {
+      window.clearTimeout(toastTimer);
+    }
+    toastTimer = window.setTimeout(function () {
+      el.classList.remove('is-show');
+      toastTimer = null;
+    }, 2200);
+  }
+
+  function lockSubmitButton(button, busyText) {
+    if (!button || button.tagName !== 'BUTTON' || button.disabled) {
+      return;
+    }
+    if (button.getAttribute('data-adm-busy') === '1') {
+      return;
+    }
+    var label = button.getAttribute('data-adm-label');
+    if (label === null) {
+      label = button.textContent;
+      button.setAttribute('data-adm-label', label);
+    }
+    button.setAttribute('data-adm-busy', '1');
+    button.setAttribute('aria-busy', 'true');
+    button.disabled = true;
+    button.textContent = busyText || '提交中…';
+  }
+
+  function unlockSubmitButton(button) {
+    if (!button) {
+      return;
+    }
+    var label = button.getAttribute('data-adm-label');
+    if (label !== null) {
+      button.textContent = label;
+    }
+    button.removeAttribute('data-adm-busy');
+    button.removeAttribute('aria-busy');
+    button.disabled = false;
+  }
+
+  function restoreSubmitLocks() {
+    toArray(document.querySelectorAll('[data-adm-busy="1"]')).forEach(unlockSubmitButton);
+    // 清理为禁用按钮补的隐藏字段（bfcache 返回时表单还在同一页）
+    toArray(document.querySelectorAll('input[data-adm-submit-proxy]')).forEach(function (input) {
+      if (input.parentNode) {
+        input.parentNode.removeChild(input);
+      }
+    });
+  }
+
+  var lastSubmitButton = null;
+
+  function submitButtonOf(target) {
+    if (!target || !target.closest) {
+      return null;
+    }
+    var btn = target.closest('button');
+    if (!btn || !btn.form) {
+      return null;
+    }
+    var type = String(btn.getAttribute('type') || '').toLowerCase();
+    if (type && type !== 'submit') {
+      return null;
+    }
+    return btn;
+  }
+
+  // 表单提交锁：提交事件只在浏览器校验通过、现有 confirm 确认后触发；
+  // 此时立即禁用提交按钮并显示「提交中…」，防双击重复群发/重复建活动。
+  // 带 name 的提交按钮（如广播 send/preview）禁用前补隐藏字段，避免禁用后丢按钮值。
+  // data-adm-temp-form 走 fetch，由 initTempPassword 自己管理并在失败时恢复。
+  function initFormSubmitLock() {
+    document.addEventListener('click', function (event) {
+      lastSubmitButton = submitButtonOf(event.target);
+    }, false);
+    document.addEventListener('submit', function (event) {
+      var form = event.target;
+      if (!form || form.tagName !== 'FORM') {
+        return;
+      }
+      var method = String(form.getAttribute('method') || 'get').toLowerCase();
+      if (method !== 'post') {
+        return;
+      }
+      if (form.hasAttribute('data-adm-temp-form')) {
+        return;
+      }
+      var submitter = event.submitter || lastSubmitButton || null;
+      lastSubmitButton = null;
+      if (!submitter || submitter.tagName !== 'BUTTON' || submitter.form !== form) {
+        var active = document.activeElement;
+        if (active && active.tagName === 'BUTTON' && active.type === 'submit' && active.form === form) {
+          submitter = active;
+        } else {
+          submitter = form.querySelector('button[type="submit"], button:not([type])');
+        }
+      }
+      if (submitter && submitter.tagName === 'BUTTON') {
+        var name = submitter.getAttribute('name');
+        if (name) {
+          try {
+            var proxy = document.createElement('input');
+            proxy.type = 'hidden';
+            proxy.name = name;
+            proxy.value = submitter.getAttribute('value') || '';
+            proxy.setAttribute('data-adm-submit-proxy', '1');
+            form.appendChild(proxy);
+          } catch (e) {}
+        }
+        lockSubmitButton(submitter, '提交中…');
+      }
+    }, false);
+    // 后退/前进恢复页面（bfcache）时，把上次提交中禁用的按钮还原
+    window.addEventListener('pageshow', restoreSubmitLocks);
+  }
+
+  function fallbackCopyText(value) {
+    var ok = false;
+    var ta = null;
+    try {
+      ta = document.createElement('textarea');
+      ta.className = 'admin-copy-proxy';
+      ta.value = value;
+      ta.setAttribute('readonly', '');
+      document.body.appendChild(ta);
+      ta.select();
+      try { ta.setSelectionRange(0, value.length); } catch (e) {}
+      ok = document.execCommand('copy');
+    } catch (e) {
+      ok = false;
+    }
+    try {
+      if (ta && ta.parentNode) {
+        ta.parentNode.removeChild(ta);
+      }
+    } catch (e) {}
+    return ok;
+  }
+
+  function writeClipboard(value, onOk, onFail) {
+    function fallback() {
+      if (fallbackCopyText(value)) {
+        onOk();
+      } else {
+        onFail();
+      }
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(value).then(onOk, fallback);
+    } else {
+      fallback();
+    }
+  }
+
+  /* ------------------------------------------------------------------------
      二次确认 + 复制签到码
      ---------------------------------------------------------------------- */
   function initConfirm() {
@@ -260,16 +430,26 @@
     toArray(document.querySelectorAll('[data-adm-copy]')).forEach(function (button) {
       button.addEventListener('click', function () {
         var value = button.getAttribute('data-adm-copy') || '';
-        var done = function () {
-          var label = button.getAttribute('data-adm-copy-label') || '复制签到码';
-          button.textContent = '已复制';
-          window.setTimeout(function () {
-            button.textContent = label;
-          }, 1600);
-        };
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(value).then(done, function () {});
+        var label = button.getAttribute('data-adm-copy-label') || '复制签到码';
+        var timer = null;
+        function reset() {
+          if (timer) {
+            window.clearTimeout(timer);
+            timer = null;
+          }
+          button.textContent = label;
         }
+        writeClipboard(value, function () {
+          button.textContent = '已复制';
+          if (timer) window.clearTimeout(timer);
+          timer = window.setTimeout(reset, 1600);
+        }, function () {
+          // clipboard API 被拒/不可用且 execCommand 也失败：toast 提示并短显失败态
+          showToast('复制失败，请长按或手动复制');
+          button.textContent = '复制失败';
+          if (timer) window.clearTimeout(timer);
+          timer = window.setTimeout(reset, 2200);
+        });
       });
     });
   }
@@ -295,9 +475,7 @@
         if (!id || !csrf || !csrf.value) {
           return;
         }
-        if (button) {
-          button.disabled = true;
-        }
+        lockSubmitButton(button, '生成中…');
         if (box) {
           box.hidden = true;
           box.textContent = '';
@@ -330,9 +508,8 @@
             box.hidden = false;
           }
         }).then(function () {
-          if (button) {
-            button.disabled = false;
-          }
+          // 失败返回/成功返回同一页面：恢复按钮文案与可点状态
+          unlockSubmitButton(button);
         });
       });
     });
@@ -366,6 +543,7 @@
     initSigninStats();
     initSigninPagination();
     initConfirm();
+    initFormSubmitLock();
     initCopy();
     initTempPassword();
   }

@@ -21,6 +21,9 @@ const maxOutputBytes = 64 << 10
 type PythonProbe struct {
 	Command []string
 	Timeout time.Duration
+	// ModelPath 是 FACE_MODEL_PATH 的配置值（由调用方从 config 注入），
+	// 空表示使用脚本内置默认模型路径。
+	ModelPath string
 }
 
 // NewPythonProbe 解析命令前缀。command 为空时使用 DefaultCommand；
@@ -56,7 +59,7 @@ func (p *PythonProbe) Probe(ctx context.Context, imagePath string) (Result, erro
 	args = append(args, p.Command[1:]...)
 	args = append(args, imagePath)
 	cmd := exec.CommandContext(probeCtx, p.Command[0], args...)
-	cmd.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
+	cmd.Env = probeEnv(p.ModelPath)
 	cmd.WaitDelay = 2 * time.Second
 
 	stdout := &limitedBuffer{limit: maxOutputBytes}
@@ -97,6 +100,21 @@ func (p *PythonProbe) Probe(ctx context.Context, imagePath string) (Result, erro
 		return Result{}, fmt.Errorf("face: probe failed: %w", err)
 	}
 	return Result{}, errors.New("face: probe returned invalid json")
+}
+
+// probeEnv 只给子进程最小环境：绝不继承 DATABASE_URL、PII/SESSION 密钥或
+// R2 凭证。不读取进程环境，PATH 用固定安全值，FACE_MODEL_PATH 由 config 注入
+// （非密钥），保证本包不绕过 internal/config 读取环境变量。
+func probeEnv(modelPath string) []string {
+	env := []string{
+		"PATH=/usr/local/bin:/usr/bin:/bin",
+		"PYTHONDONTWRITEBYTECODE=1",
+		"LANG=C",
+	}
+	if model := strings.TrimSpace(modelPath); model != "" {
+		env = append(env, "FACE_MODEL_PATH="+model)
+	}
+	return env
 }
 
 // probeUnavailable 把“命令不存在/不可执行”归一成固定错误码，避免把

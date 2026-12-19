@@ -114,6 +114,11 @@ type App struct {
 	// photoGrants 记住「哪些 /cards/photo 媒体曾下发给哪个 viewer」，让牌堆里
 	// 尚未建立点赞/活动关系的候选照片可被本人短时读取；默认拒绝，见 photo_grants.go。
 	photoGrants *photoGrantStore
+
+	// auditExportMax 仅测试可覆盖审计 CSV 导出上限；<=0 时用 adminAuditExportMax。
+	auditExportMax int
+	// latestMigrationVersion 仅测试可替换；nil 时读取 embed migrations 的最大版本。
+	latestMigrationVersion func() (int64, error)
 }
 
 const (
@@ -235,8 +240,13 @@ func New(cfg config.Config, database *db.DB, store media.Store, logger *slog.Log
 	if err != nil {
 		return nil, fmt.Errorf("httpserver: face probe: %w", err)
 	}
-	// 腾讯云照片合规判定：默认关闭；开启但缺凭证时只警告并继续（运行期
-	// fail-open），不阻断启动。凭证不写日志。
+	probe.ModelPath = cfg.FaceModelPath
+	// 腾讯云照片合规判定：默认关闭。任一腾讯开关为 true 时必须带齐凭证，
+	// 否则拒绝启动（DECISIONS §1.3）；运行期外部错误仍 fail-open。凭证不写日志。
+	if (cfg.TencentFaceEnabled || cfg.TencentFaceBackfill) &&
+		(strings.TrimSpace(cfg.TencentSecretID) == "" || strings.TrimSpace(cfg.TencentSecretKey) == "") {
+		return nil, fmt.Errorf("httpserver: Tencent face enabled without credentials (TENCENT_SECRET_ID/TENCENT_SECRET_KEY)")
+	}
 	var faceCompliance face.Compliance
 	if cfg.TencentFaceEnabled {
 		checker, err := tencentface.NewChecker(tencentface.Options{
@@ -250,7 +260,7 @@ func New(cfg config.Config, database *db.DB, store media.Store, logger *slog.Log
 			return nil, fmt.Errorf("httpserver: tencent face: %w", err)
 		}
 		if !checker.Configured() {
-			logger.Warn("tencent face enabled without credentials; photo compliance will fail open")
+			return nil, fmt.Errorf("httpserver: tencent face enabled without credentials")
 		}
 		faceCompliance = checker
 	}

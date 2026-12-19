@@ -23,7 +23,11 @@ const (
 	adminPermAdminManage = "admin.manage"
 	adminTempPasswordTTL = 7 * 24 * time.Hour
 	adminListLimit       = 100
-	adminMaxNoteRunes    = 500
+	// 举报/反馈列表分页：DB 列表函数上限 500 行（超过会被 DB 钳制回默认值），
+	// 这里取满上限后按页切片，页大小 50、最多 10 页。
+	adminListPageSize = 50
+	adminListMaxRows  = 500
+	adminMaxNoteRunes = 500
 	// adminUserPageSizeDefault 是用户列表默认每页条数；管理台用户数会持续增长，
 	// 固定 100 条上限曾导致超过 100 位的用户不可达。
 	adminUserPageSizeDefault = 50
@@ -56,6 +60,7 @@ func registerAdminRoutes(a *App, mux *http.ServeMux) {
 	mux.HandleFunc("POST /admin/activities/{id}/broadcast", a.adminHTML(adminPermActivity, a.handleAdminActivityBroadcast))
 	mux.HandleFunc("GET /admin/roles", a.adminHTML(adminPermAdminManage, a.handleAdminRolesPage))
 	mux.HandleFunc("POST /admin/roles/assign", a.adminHTML(adminPermAdminManage, a.handleAdminRoleAssign))
+	mux.HandleFunc("GET /admin/analytics", a.adminHTML(adminPermAudit, a.handleAdminAnalyticsPage))
 	// 未匹配的管理台路径同样渲染管理台错误页，避免 iframe 内出现纯文本 404。
 	mux.HandleFunc("GET /admin/", a.adminHTML("", a.handleAdminUnknownPath))
 
@@ -545,6 +550,11 @@ func (a *App) parseAdminPathID(w http.ResponseWriter, r *http.Request, api bool)
 func (a *App) adminFormPost(w http.ResponseWriter, r *http.Request) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
 	if err := r.ParseForm(); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			a.renderError(w, r, http.StatusRequestEntityTooLarge, "请求内容过大", "请求内容过大，请精简后重试。")
+			return false
+		}
 		a.renderError(w, r, http.StatusBadRequest, "操作失败", "表单格式不正确，请重新整理后再试。")
 		return false
 	}
@@ -555,10 +565,17 @@ func (a *App) adminFormPost(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
+// adminAPIHeader 是 JSON 管理 API 的统一请求体上限 + CSRF 守卫。
 func (a *App) adminAPIHeader(w http.ResponseWriter, r *http.Request) bool {
+	return a.adminAPIHeaderWith(w, r, "csrf_invalid", "CSRF token 无效，请重新整理后再试。")
+}
+
+// adminAPIHeaderWith 允许保留各路由既有错误码/文案，但共享同一
+// MaxBytesReader(maxFormBytes) 与 header CSRF 校验。
+func (a *App) adminAPIHeaderWith(w http.ResponseWriter, r *http.Request, code, message string) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
 	if !a.headerCSRFValid(r) {
-		writeAPIError(w, http.StatusForbidden, "csrf_invalid", "CSRF token 无效，请重新整理后再试。")
+		writeAPIError(w, http.StatusForbidden, code, message)
 		return false
 	}
 	return true
@@ -568,6 +585,11 @@ func decodeOptionalJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil && !errors.Is(err, io.EOF) {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeAPIError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "请求内容过大。")
+			return false
+		}
 		writeAPIError(w, http.StatusBadRequest, "invalid_json", "请求内容格式不正确。")
 		return false
 	}
@@ -835,6 +857,79 @@ type adminReportsPageData struct {
 	Suggestions  []db.AdminSuggestion
 	StatusFilter string
 	Statuses     []adminStatusOption
+	Page         int
+	TotalPages   int
+	Total        int
+	Capped       bool
+	PrevURL      string
+	NextURL      string
+}
+
+type adminListPagination struct {
+	Page       int
+	TotalPages int
+	Total      int
+	Capped     bool
+	PrevURL    string
+	NextURL    string
+}
+
+// parseAdminListPage reads ?page= and clamps it to the fetchable range.
+func parseAdminListPage(r *http.Request) int {
+	page := 1
+	if raw := strings.TrimSpace(r.URL.Query().Get("page")); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 {
+			page = parsed
+		}
+	}
+	maxPage := adminListMaxRows / adminListPageSize
+	if page > maxPage {
+		page = maxPage
+	}
+	return page
+}
+
+func adminReportsListURL(mode, status string, page int) string {
+	base := "/admin/reports"
+	if mode == "suggestions" {
+		base = "/admin/suggestions"
+	}
+	values := url.Values{}
+	values.Set("status", status)
+	if page > 1 {
+		values.Set("page", strconv.Itoa(page))
+	}
+	return base + "?" + values.Encode()
+}
+
+func paginateAdminList(r *http.Request, total int, mode, status string) (start, end int, p adminListPagination) {
+	page := parseAdminListPage(r)
+	totalPages := 0
+	if total > 0 {
+		totalPages = (total + adminListPageSize - 1) / adminListPageSize
+	}
+	if totalPages > 0 && page > totalPages {
+		page = totalPages
+	}
+	if totalPages == 0 {
+		page = 1
+	}
+	start = (page - 1) * adminListPageSize
+	if start > total {
+		start = total
+	}
+	end = start + adminListPageSize
+	if end > total {
+		end = total
+	}
+	p = adminListPagination{Page: page, TotalPages: totalPages, Total: total}
+	if page > 1 {
+		p.PrevURL = adminReportsListURL(mode, status, page-1)
+	}
+	if page < totalPages {
+		p.NextURL = adminReportsListURL(mode, status, page+1)
+	}
+	return start, end, p
 }
 
 func reportStatusOptions() []adminStatusOption {
@@ -879,24 +974,34 @@ func (a *App) handleAdminReportsPage(w http.ResponseWriter, r *http.Request, acc
 	if statusKey == "" {
 		statusKey = "pending"
 	}
+	switch statusKey {
+	case "pending", "approved", "rejected", "all":
+	default:
+		statusKey = "pending"
+	}
 	status := normalizeReportStatus(statusKey)
-	reports, err := a.db.ListReports(r.Context(), status, adminListLimit)
+	all, err := a.db.ListReports(r.Context(), status, adminListMaxRows)
 	if err != nil {
 		a.logger(r).Error("list admin reports failed", "error", err)
 		a.renderError(w, r, http.StatusInternalServerError, "系统暂时无法处理", "请稍后再试。")
 		return
 	}
-	if statusKey != "pending" && statusKey != "approved" && statusKey != "rejected" && statusKey != "all" {
-		statusKey = "pending"
-	}
+	start, end, page := paginateAdminList(r, len(all), "reports", statusKey)
+	page.Capped = len(all) == adminListMaxRows
 	a.render(w, r, http.StatusOK, "admin_reports", PageData{
 		Title: "举报处理",
 		User:  &access.User,
 		Data: adminReportsPageData{
 			Mode:         "reports",
-			Reports:      reports,
+			Reports:      all[start:end],
 			StatusFilter: statusKey,
 			Statuses:     reportStatusOptions(),
+			Page:         page.Page,
+			TotalPages:   page.TotalPages,
+			Total:        page.Total,
+			Capped:       page.Capped,
+			PrevURL:      page.PrevURL,
+			NextURL:      page.NextURL,
 		},
 		Notice:    adminReportNotice(r.URL.Query().Get("notice")),
 		PageCSS:   "admin.css",
@@ -929,18 +1034,26 @@ func (a *App) handleAdminReportHandle(w http.ResponseWriter, r *http.Request, ac
 		a.renderAdminReportError(w, r, err)
 		return
 	}
-	meta := map[string]any{"action": action, "status": status}
-	if note := noteValue(r); note != "" {
-		meta["note"] = note
-	}
-	a.audit(r, &access.User.ID, "admin.report.handle", "report",
-		strconv.FormatInt(reportID, 10), meta)
-	a.notifyReportHandled(r, reportID, status)
+	a.auditAndNotifyReportHandled(r, access.User.ID, reportID, action, status, noteValue(r))
 	notice := "handled"
 	if status == db.ReportStatusRejected {
 		notice = "dismissed"
 	}
 	http.Redirect(w, r, "/admin/reports?status=pending&notice="+notice, http.StatusSeeOther)
+}
+
+// auditAndNotifyReportHandled is the shared tail of every report-handling
+// path (SSR, JSON API and the legacy SPA adapter): audit once, then notify the
+// reporter and, for a deleted message, its author.
+func (a *App) auditAndNotifyReportHandled(r *http.Request, actorID, reportID int64,
+	action, status, note string) {
+	meta := map[string]any{"action": action, "status": status}
+	if note != "" {
+		meta["note"] = note
+	}
+	a.audit(r, &actorID, "admin.report.handle", "report",
+		strconv.FormatInt(reportID, 10), meta)
+	a.notifyReportHandled(r, reportID, status)
 }
 
 // notifyReportHandled tells the reporter the outcome and, when a message is
@@ -1002,24 +1115,26 @@ func (a *App) handleAdminSuggestionsPage(w http.ResponseWriter, r *http.Request,
 	if statusKey == "" {
 		statusKey = "pending"
 	}
-	status := normalizeSuggestionStatus(statusKey)
-	suggestions, err := a.db.ListAdminSuggestions(r.Context(), status, adminListLimit)
-	if err != nil {
-		a.logger(r).Error("list admin suggestions failed", "error", err)
-		a.renderError(w, r, http.StatusInternalServerError, "系统暂时无法处理", "请稍后再试。")
-		return
-	}
 	switch statusKey {
 	case "pending", "handled", "ignored", "all":
 	default:
 		statusKey = "pending"
 	}
+	status := normalizeSuggestionStatus(statusKey)
+	all, err := a.db.ListAdminSuggestions(r.Context(), status, adminListMaxRows)
+	if err != nil {
+		a.logger(r).Error("list admin suggestions failed", "error", err)
+		a.renderError(w, r, http.StatusInternalServerError, "系统暂时无法处理", "请稍后再试。")
+		return
+	}
+	start, end, page := paginateAdminList(r, len(all), "suggestions", statusKey)
+	page.Capped = len(all) == adminListMaxRows
 	a.render(w, r, http.StatusOK, "admin_reports", PageData{
 		Title: "意见反馈",
 		User:  &access.User,
 		Data: adminReportsPageData{
 			Mode:         "suggestions",
-			Suggestions:  suggestions,
+			Suggestions:  all[start:end],
 			StatusFilter: statusKey,
 			Statuses: []adminStatusOption{
 				{Value: "pending", Label: "待处理"},
@@ -1027,6 +1142,12 @@ func (a *App) handleAdminSuggestionsPage(w http.ResponseWriter, r *http.Request,
 				{Value: "ignored", Label: "已忽略"},
 				{Value: "all", Label: "全部"},
 			},
+			Page:       page.Page,
+			TotalPages: page.TotalPages,
+			Total:      page.Total,
+			Capped:     page.Capped,
+			PrevURL:    page.PrevURL,
+			NextURL:    page.NextURL,
 		},
 		Notice:    adminSuggestionNotice(r.URL.Query().Get("notice")),
 		PageCSS:   "admin.css",
@@ -1530,12 +1651,8 @@ func (a *App) apiAdminReportHandle(w http.ResponseWriter, r *http.Request, acces
 		}
 		return
 	}
-	meta := map[string]any{"action": body.Action, "status": status}
-	if note := strings.TrimSpace(body.Note); note != "" {
-		meta["note"] = note
-	}
-	a.audit(r, &access.User.ID, "admin.report.handle", "report",
-		strconv.FormatInt(reportID, 10), meta)
+	a.auditAndNotifyReportHandled(r, access.User.ID, reportID, body.Action, status,
+		strings.TrimSpace(body.Note))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": status})
 }
 

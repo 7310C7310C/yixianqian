@@ -107,7 +107,7 @@
   <section class="admin-entry-group" aria-labelledby="entry-group-safety">
     <div class="admin-entry-group-head">
       <h2 id="entry-group-safety">内容与安全</h2>
-      <span class="admin-entry-group-count">{{if and .Data.CanModerate .Data.CanAudit}}5 项{{else if .Data.CanModerate}}4 项{{else}}1 项{{end}}</span>
+      <span class="admin-entry-group-count">{{if and .Data.CanModerate .Data.CanAudit}}6 项{{else if .Data.CanModerate}}4 项{{else}}2 项{{end}}</span>
     </div>
     {{if .Data.CanModerate}}
     <a class="admin-entry" href="/admin/reports">
@@ -146,6 +146,14 @@
     </a>
     {{end}}
     {{if .Data.CanAudit}}
+    <a class="admin-entry" href="/admin/analytics">
+      <span class="admin-entry-icon" aria-hidden="true">{{template "admin_icon_matching"}}</span>
+      <span class="admin-entry-body">
+        <span class="admin-entry-title">运营看板</span>
+        <span class="admin-entry-desc">用户、社交、活动、麦穗聚合与埋点趋势</span>
+      </span>
+      <span class="admin-entry-arrow" aria-hidden="true">›</span>
+    </a>
     <a class="admin-entry" href="/admin/audit">
       <span class="admin-entry-icon" aria-hidden="true">{{template "admin_icon_audit"}}</span>
       <span class="admin-entry-body">

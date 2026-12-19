@@ -3,7 +3,7 @@
 <!-- doc-meta
 owner: maintainer
 status: current
-last_verified: 2026-12-15
+last_verified: 2026-12-19
 sources:
   - go.mod
 -->

@@ -642,6 +642,7 @@ func TestIntegrationViewRoleCookieCannotBypassFaceGate(t *testing.T) {
 		t.Fatal("view-role cookie must not grant has_face without checked photos")
 	}
 
+	// 未启用 observer 身份的账号，伪造 cookie 不得获得观察员视角。
 	resp = ownerClient.get("/legacy/api/user/me")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("user/me status = %d body=%s", resp.StatusCode, readBody(t, resp))
@@ -654,8 +655,8 @@ func TestIntegrationViewRoleCookieCannotBypassFaceGate(t *testing.T) {
 	if me.HasFace {
 		t.Fatal("user/me has_face must ignore yxq_view_role")
 	}
-	if !me.IsObserver {
-		t.Fatal("view-role cookie should still keep the observer UI view")
+	if me.IsObserver {
+		t.Fatal("forged yxq_view_role must not grant observer view without observer_enabled")
 	}
 
 	// /legacy/api/home 的 user.has_face 同样不能因 cookie 变 true。
@@ -673,8 +674,34 @@ func TestIntegrationViewRoleCookieCannotBypassFaceGate(t *testing.T) {
 	if home.User.HasFace {
 		t.Fatal("home has_face must ignore yxq_view_role")
 	}
-	if !home.User.IsObserver {
-		t.Fatal("home should still show the observer view for the cookie")
+	if home.User.IsObserver {
+		t.Fatal("forged cookie must not grant observer view on home")
+	}
+
+	// 真正启用 observer 身份的账号仍可通过 cookie 切到观察员 UI 视角，
+	// 但 has_face 仍只来自真实检测结果。
+	if _, err := env.pool.Exec(env.ctx,
+		`UPDATE users SET observer_enabled = true WHERE id = $1`, owner.ID); err != nil {
+		t.Fatalf("enable observer: %v", err)
+	}
+	resp = ownerClient.get("/legacy/api/user/me")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("observer-enabled user/me status = %d", resp.StatusCode)
+	}
+	legacyJSONDecode(t, resp, &me)
+	if !me.IsObserver {
+		t.Fatal("observer-enabled account should see observer view with the cookie")
+	}
+	if me.HasFace {
+		t.Fatal("observer view must not forge has_face")
+	}
+	resp = ownerClient.get("/legacy/api/home")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("observer-enabled home status = %d", resp.StatusCode)
+	}
+	legacyJSONDecode(t, resp, &home)
+	if !home.User.IsObserver || home.User.HasFace {
+		t.Fatalf("observer-enabled home user = %+v", home.User)
 	}
 }
 

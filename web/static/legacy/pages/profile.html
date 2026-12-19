@@ -1,6 +1,6 @@
 <div key="profile" style="padding:0;">
   <div class="profile-header">
-    <div class="theme-toggle" @click="toggleTheme" :aria-label="isDark ? '切换日间模式' : '切换夜间模式'">
+    <div class="theme-toggle" role="button" tabindex="0" @click="toggleTheme" @keydown.enter.prevent="toggleTheme" @keydown.space.prevent="toggleTheme" :aria-label="isDark ? '切换日间模式' : '切换夜间模式'">
       <svg v-if="!isDark" class="theme-icon" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round">
         <circle cx="12" cy="12" r="4.2"/>
         <line x1="12" y1="1.8" x2="12" y2="4.2"/>
@@ -24,26 +24,26 @@
     <div class="profile-name-row">
       <span class="profile-name">{{ user.nickname }}</span>
       <span v-if="isObserver" class="role-pill">村情六处</span>
-      <span v-else class="role-pill" :class="accountStatusLabel === '已脱单' ? 'role-pill-hidden' : ''" @click="toggleAccountStatus">{{ accountStatusLabel }}<van-icon name="arrow" style="margin-left:4px; font-size:11px; vertical-align:middle;" /></span>
+      <span v-else class="role-pill" role="button" tabindex="0" :class="accountStatusLabel === '已脱单' ? 'role-pill-hidden' : ''" @click="toggleAccountStatus" @keydown.enter.prevent="toggleAccountStatus" @keydown.space.prevent="toggleAccountStatus">{{ accountStatusLabel }}<van-icon name="arrow" style="margin-left:4px; font-size:11px; vertical-align:middle;" /></span>
     </div>
   </div>
   <!-- 麦穗 -->
   <div style="padding:0 12px;" v-if="!isObserver">
     <div class="section-title">麦穗</div>
     <div class="profile-card">
-      <div class="profile-card-row" style="cursor:pointer;" @click="openPoints">
+      <div class="profile-card-row" style="cursor:pointer;" role="button" tabindex="0" @click="openPoints" @keydown.enter.prevent="openPoints" @keydown.space.prevent="openPoints">
         <span class="row-label">🌾 我的麦穗</span>
         <span class="hearts-left">{{ pointsBalance }} 穗</span>
         <van-icon name="arrow" color="#c8c9cc" />
       </div>
       <div class="profile-card-divider"></div>
-      <div class="profile-card-row" style="cursor:pointer;" @click="showInviteDialog=true">
+      <div class="profile-card-row" style="cursor:pointer;" role="button" tabindex="0" @click="showInviteDialog=true" @keydown.enter.prevent="showInviteDialog=true" @keydown.space.prevent="showInviteDialog=true">
         <span class="row-label">🎁 邀请好友得麦穗</span>
         <van-icon name="arrow" color="#c8c9cc" />
       </div>
       <div class="profile-card-divider"></div>
-      <div class="profile-card-row" style="cursor:pointer;" @click="openPointsRules">
-        <span class="row-label" style="color:#969799; font-size:13px; line-height:1.5;">🛍️ 麦穗能换「实名喜欢」名额、「优先报名」名额、「心愿名额」、「红娘人工推荐」</span>
+      <div class="profile-card-row" style="cursor:pointer;" role="button" tabindex="0" @click="openPointsRules" @keydown.enter.prevent="openPointsRules" @keydown.space.prevent="openPointsRules">
+        <span class="row-label" style="color:var(--yxq-muted-ink); font-size:13px; line-height:1.5;">🛍️ 麦穗能换「实名喜欢」名额、「优先报名」名额、「心愿名额」、「红娘人工推荐」</span>
         <van-icon name="arrow" color="#c8c9cc" />
       </div>
     </div>

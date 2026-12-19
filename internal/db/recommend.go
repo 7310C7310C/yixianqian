@@ -376,31 +376,43 @@ func sameRecommendationRows(current, next map[int64][]recommendationRow) bool {
 	return true
 }
 
+// writeWeekRecommendationRows 用 unnest 一次批量写入（减少逐行往返与长事务时间），
+// 数组顺序保持 viewerID/position 稳定，便于测试/审计复现。
 func writeWeekRecommendationRows(ctx context.Context, tx pgx.Tx, week string,
 	rows map[int64][]recommendationRow) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM weekly_recommendations WHERE week = $1`, week); err != nil {
 		return fmt.Errorf("db: clear weekly recommendations: %w", err)
 	}
-	// 排序只为让写入顺序稳定（测试/审计可复现），主键已保证唯一。
 	viewerIDs := make([]int64, 0, len(rows))
 	for viewerID := range rows {
 		viewerIDs = append(viewerIDs, viewerID)
 	}
 	sort.Slice(viewerIDs, func(i, j int) bool { return viewerIDs[i] < viewerIDs[j] })
+	userIDs := make([]int64, 0, len(rows)*7)
+	positions := make([]int, 0, len(rows)*7)
+	targetIDs := make([]int64, 0, len(rows)*7)
+	pinnedFlags := make([]bool, 0, len(rows)*7)
 	for _, viewerID := range viewerIDs {
 		for _, row := range rows[viewerID] {
-			var pinnedBy any
-			if row.pinned {
-				// 必显原因只存服务端；管理端与 API 都不读这一列。
-				pinnedBy = row.targetID
-			}
-			if _, err := tx.Exec(ctx, `
-				INSERT INTO weekly_recommendations (week, user_id, position, target_user_id, pinned_by_user_id)
-				VALUES ($1, $2, $3, $4, $5)`,
-				week, viewerID, row.position, row.targetID, pinnedBy); err != nil {
-				return fmt.Errorf("db: insert weekly recommendation: %w", err)
-			}
+			userIDs = append(userIDs, viewerID)
+			positions = append(positions, row.position)
+			targetIDs = append(targetIDs, row.targetID)
+			// 必显原因只存服务端；管理端与 API 都不读 pinned_by_user_id。
+			pinnedFlags = append(pinnedFlags, row.pinned)
 		}
+	}
+	if len(userIDs) == 0 {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO weekly_recommendations
+		    (week, user_id, position, target_user_id, pinned_by_user_id)
+		SELECT $1, t.user_id, t.position, t.target_user_id,
+		       CASE WHEN t.pinned THEN t.target_user_id ELSE NULL END
+		  FROM unnest($2::bigint[], $3::int[], $4::bigint[], $5::boolean[])
+		       AS t(user_id, position, target_user_id, pinned)`,
+		week, userIDs, positions, targetIDs, pinnedFlags); err != nil {
+		return fmt.Errorf("db: insert weekly recommendations: %w", err)
 	}
 	return nil
 }

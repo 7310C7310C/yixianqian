@@ -63,6 +63,11 @@ func (a *App) handleLegacyMessageHandleReport(w http.ResponseWriter, r *http.Req
 			"report_id": reportID,
 			"deleted":   deleteMessage,
 		})
+	status := db.ReportStatusRejected
+	if deleteMessage {
+		status = db.ReportStatusApproved
+	}
+	a.notifyReportHandled(r, reportID, status)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":        true,
 		"report_id": reportID,

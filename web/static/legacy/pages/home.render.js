@@ -23,7 +23,7 @@ const _hoisted_6 = { class: "activity-body" }
 const _hoisted_7 = { class: "activity-meta" }
 const _hoisted_8 = { class: "activity-desc" }
 const _hoisted_9 = { style: {"font-size":"13px","color":"#48484a"} }
-const _hoisted_10 = { style: {"font-size":"13px","color":"#969799"} }
+const _hoisted_10 = { style: {"font-size":"13px","color":"var(--yxq-muted-ink)"} }
 const _hoisted_11 = {
   key: 0,
   class: "signup-bar"
@@ -220,7 +220,7 @@ const _hoisted_4 = { key: 2 }
 const _hoisted_5 = ["onClick"]
 const _hoisted_6 = { class: "activity-meta" }
 const _hoisted_7 = { style: {"font-size":"13px","color":"#48484a"} }
-const _hoisted_8 = { style: {"font-size":"13px","color":"#969799"} }
+const _hoisted_8 = { style: {"font-size":"13px","color":"var(--yxq-muted-ink)"} }
 const _hoisted_9 = {
   class: "activity-body",
   style: {"padding-top":"0"}
@@ -409,7 +409,7 @@ const _hoisted_6 = {
 }
 const _hoisted_7 = {
   key: 1,
-  style: {"font-size":"13px","color":"#969799"}
+  style: {"font-size":"13px","color":"var(--yxq-muted-ink)"}
 }
 const _hoisted_8 = {
   class: "activity-body",

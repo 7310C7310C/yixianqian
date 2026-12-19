@@ -22,7 +22,7 @@
         :class="{unread: isReceivedUnread(m.id)}"
         @click="openMessageThread(m.target_openid, m.id, m)">
         <div class="msg-row-avatar" @click.stop="m.author_openid && openUserDetailFromPage(m.author_openid, 'message_inbox')">
-          <img v-if="m.author_avatar" :src="m.author_avatar" alt="" loading="lazy">
+          <img v-if="m.author_avatar && !isImgFailed(m.author_avatar)" :src="m.author_avatar" alt="" loading="lazy" @error="retryImg($event, 2, ()=>{ markImgFailed(m.author_avatar) })">
           <span v-else>{{ (m.author_nickname || '?')[0] }}</span>
         </div>
         <div class="msg-row-main">
@@ -58,7 +58,7 @@
       <article v-for="m in myMessagesList" :key="m.id" class="msg-row clickable"
         @click="openMessageThread(m.target_openid, m.id, {target_nickname: m.target_nickname, target_avatar: m.target_avatar})">
         <div class="msg-row-avatar" @click.stop="m.target_openid && openUserDetailFromPage(m.target_openid, 'message_inbox')">
-          <img v-if="m.target_avatar" :src="m.target_avatar" alt="" loading="lazy">
+          <img v-if="m.target_avatar && !isImgFailed(m.target_avatar)" :src="m.target_avatar" alt="" loading="lazy" @error="retryImg($event, 2, ()=>{ markImgFailed(m.target_avatar) })">
           <span v-else>{{ (m.target_nickname || '?')[0] }}</span>
         </div>
         <div class="msg-row-main">

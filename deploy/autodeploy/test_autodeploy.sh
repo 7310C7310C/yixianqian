@@ -67,7 +67,35 @@ SB=$(cd "$(dirname "$0")/.." && pwd)
 printf 'go %s\n' "$*" >>"$SB/go.log"
 out=''; prev=''
 for a in "$@"; do [[ $prev == -o ]] && out=$a; prev=$a; done
-if [[ -n $out ]]; then printf '#!/bin/sh\necho fake-binary\n' >"$out"; chmod 755 "$out"; fi
+if [[ -n $out ]]; then
+  case "$(basename "$out")" in
+    piirotate*)
+      cat >"$out" <<'SH'
+#!/usr/bin/env bash
+SB=$(cd "$(dirname "$0")/../.." && pwd)
+printf '%s|%s\n' "$(basename "$0")" "$*" >>"$SB/bin_exec.log"
+if [[ ${1:-} == -dry-run ]]; then
+  if [[ ${FAKE_PII_DRYRUN_FAIL:-0} == 1 ]]; then
+    echo "piirotate: dry-run failed" >&2
+    exit 1
+  fi
+  echo "piirotate: dry-run rotate=${FAKE_PII_DRYRUN_N:-0} already=${FAKE_PII_DRYRUN_ALREADY:-0} (no writes)" >&2
+  exit 0
+fi
+if [[ ${FAKE_PII_ROTATE_FAIL:-0} == 1 ]]; then
+  echo "piirotate: simulated rotate failure" >&2
+  exit 1
+fi
+echo "piirotate: rotated=${FAKE_PII_DRYRUN_N:-0} already=0" >&2
+exit 0
+SH
+      ;;
+    *)
+      printf '#!/bin/sh\necho fake-binary\n' >"$out"
+      ;;
+  esac
+  chmod 755 "$out"
+fi
 exit 0
 EOF
   cat >"$SB/fakebin/gofmt" <<'EOF'
@@ -121,7 +149,7 @@ if [[ ${1:-} == run && ${2:-} == list ]]; then
   fi
   ds_status=${GH_DOCS_STATUS:-completed}
   ds_concl=${GH_DOCS_CONCL:-success}
-  if [[ ${GH_DOCS:-ok} != missing ]]; then
+  if [[ ${GH_DOCS:-ok} != missing && ${GH_DOCS_MISSING_SHA:-} != "$sha" ]]; then
     [[ $first == 0 ]] && out+=','
     out+=$(printf '{"workflowName":"Docs","status":"%s","conclusion":"%s","headSha":"%s","databaseId":202}' \
       "$ds_status" "$ds_concl" "$sha")
@@ -152,7 +180,11 @@ reset_run_logs() {
   : >"$SB/go.log"
   : >"$SB/systemctl.log"
   : >"$SB/gh.log"
+  : >"$SB/pg_dump.log"
+  : >"$SB/bin_exec.log"
 }
+
+TEST_BIN_OWNER=${TEST_BIN_OWNER:-$(id -un):$(id -un)}
 
 run_ad() {
   env -i \
@@ -165,6 +197,7 @@ run_ad() {
     YXQ_HEALTH_URL="http://127.0.0.1:9/healthz" \
     YXQ_SERVICE="yxq-test" \
     YXQ_SERVICE_USER="$(id -un)" \
+    YXQ_BIN_OWNER="$TEST_BIN_OWNER" \
     YXQ_MIN_FREE_MB=1 \
     YXQ_HEALTH_TIMEOUT=4 \
     YXQ_FAIL_BACKOFF=900 \
@@ -173,12 +206,17 @@ run_ad() {
     YXQ_GOFMT_BIN="$SB/fakebin/gofmt" \
     YXQ_PG_DUMP="$SB/fakebin/pg_dump" \
     ${PG_DUMP_FAIL:+PG_DUMP_FAIL="$PG_DUMP_FAIL"} \
+    FAKE_PII_DRYRUN_N="${FAKE_PII_DRYRUN_N:-0}" \
+    FAKE_PII_DRYRUN_ALREADY="${FAKE_PII_DRYRUN_ALREADY:-3}" \
+    FAKE_PII_DRYRUN_FAIL="${FAKE_PII_DRYRUN_FAIL:-0}" \
     GH_CI="${GH_CI:-ok}" \
     GH_CI_STATUS="${GH_CI_STATUS:-completed}" \
     GH_CI_CONCL="${GH_CI_CONCL:-success}" \
     GH_DOCS="${GH_DOCS:-ok}" \
     GH_DOCS_STATUS="${GH_DOCS_STATUS:-completed}" \
     GH_DOCS_CONCL="${GH_DOCS_CONCL:-success}" \
+    ${GH_DOCS_MISSING_SHA:+GH_DOCS_MISSING_SHA="$GH_DOCS_MISSING_SHA"} \
+    ${FAKE_PII_ROTATE_FAIL:+FAKE_PII_ROTATE_FAIL="$FAKE_PII_ROTATE_FAIL"} \
     GH_JOBS="${GH_JOBS:-ok}" \
     ${GH_CI_ONLY_SHA:+GH_CI_ONLY_SHA="$GH_CI_ONLY_SHA"} \
     GOFMT_DIRTY="${GOFMT_DIRTY:-0}" \
@@ -203,6 +241,15 @@ commit_new() { # $1=type(code|docs) $2=message [$3=noreview]
   else
     git -C "$SB/work" commit -qm "$2"
   fi
+  git -C "$SB/work" push -q origin main
+  git -C "$SB/work" rev-parse HEAD
+}
+
+commit_team() { # $1=message：.team/* 从 docs-only 移除，应按代码提交处理
+  mkdir -p "$SB/work/.team"
+  printf 'state %s\n' "$(date +%s%N)" >"$SB/work/.team/state-$(date +%s%N).txt"
+  git -C "$SB/work" add -A
+  git -C "$SB/work" commit -qm "$1" -m 'Reviewed-By: reviewer'
   git -C "$SB/work" push -q origin main
   git -C "$SB/work" rev-parse HEAD
 }
@@ -248,9 +295,67 @@ run_ad
 rc=$?
 assert_eq 0 "$rc" "S3 docs-only 退出码 0"
 assert_eq "$C3" "$(cat "$SB/root/deployed.sha")" "S3 已更新 deployed.sha"
-assert_contains "只更新 deployed.sha" "$SB/log" "S3 日志说明只更新标记"
+assert_contains "CI 闸门通过" "$SB/log" "S3 docs-only 也过 CI/Docs 闸门"
+assert_contains "已更新 deployed.sha" "$SB/log" "S3 日志说明只更新标记"
+assert_contains "--commit $C2" "$SB/gh.log" "S3 docs-only CI 查最近 code commit"
+assert_contains "--commit $C3" "$SB/gh.log" "S3 docs-only Docs 查当前 tip"
 assert_empty_or_absent "$SB/go.log" "S3 docs-only 不构建"
 assert_empty_or_absent "$SB/systemctl.log" "S3 docs-only 不重启"
+
+# 3b) docs-only 但 Docs 红：拒绝更新 deployed.sha 并记录失败
+printf 'yaml\n' >"$SB/work/docs/only-fail.md"
+git -C "$SB/work" add -A
+git -C "$SB/work" commit -qm '只改文档（Docs 会红）'
+git -C "$SB/work" push -q origin main
+C3B=$(git -C "$SB/work" rev-parse HEAD)
+reset_run_logs
+GH_DOCS_CONCL=failure run_ad
+rc=$?
+assert_eq 1 "$rc" "S3b docs-only Docs 红退出码 1"
+assert_contains "CI 闸门失败" "$SB/log" "S3b 日志记录闸门失败"
+assert_contains "Docs 失败" "$SB/log" "S3b 日志说明 Docs 失败"
+assert_eq "$C3" "$(cat "$SB/root/deployed.sha")" "S3b deployed.sha 未变"
+assert_empty_or_absent "$SB/go.log" "S3b 不构建"
+assert_empty_or_absent "$SB/systemctl.log" "S3b 不重启"
+assert_contains "$C3B" "$SB/root/autodeploy.failed" "S3b 记录失败退避"
+
+# 3c) docs-only 且 Docs 仍在跑：等待下一轮，不写标记
+printf 'yaml\n' >"$SB/work/docs/only-wait.md"
+git -C "$SB/work" add -A
+git -C "$SB/work" commit -qm '只改文档（Docs 进行中）'
+git -C "$SB/work" push -q origin main
+reset_run_logs
+GH_DOCS_STATUS=in_progress run_ad
+rc=$?
+assert_eq 0 "$rc" "S3c docs-only Docs pending 退出码 0"
+assert_contains "等待下一轮" "$SB/log" "S3c 等待下一轮"
+assert_eq "$C3" "$(cat "$SB/root/deployed.sha")" "S3c deployed.sha 未变"
+
+# 3e) docs-only tip 的 Docs run 尚未出现（旧 code commit Docs 为 success）：
+#     必须等待当前 tip 的 Docs run，不能回退查询旧 sha 绕过门禁。
+printf 'yaml\n' >"$SB/work/docs/only-missing.md"
+git -C "$SB/work" add -A
+git -C "$SB/work" commit -qm '只改文档（Docs run 尚未出现）'
+git -C "$SB/work" push -q origin main
+C3E=$(git -C "$SB/work" rev-parse HEAD)
+reset_run_logs
+GH_DOCS_MISSING_SHA="$C3E" run_ad
+rc=$?
+assert_eq 0 "$rc" "S3e Docs tip run missing 退出码 0（等待）"
+assert_contains "等待 Docs run 出现（sha=${C3E:0:7}）" "$SB/log" "S3e 等待当前 tip 的 Docs run"
+assert_contains "--commit $C3E" "$SB/gh.log" "S3e Docs 查询当前 tip（非旧 code commit）"
+assert_eq "$C3" "$(cat "$SB/root/deployed.sha")" "S3e deployed.sha 未变"
+assert_empty_or_absent "$SB/go.log" "S3e 不构建"
+
+# 3d) .team/* 不算 docs-only：按代码变更走评审/CI（这里 dry-run 只看计划）
+C3D=$(commit_team 'team 状态不算 docs-only')
+reset_run_logs
+run_ad --dry-run
+rc=$?
+assert_eq 0 "$rc" "S3d .team 变更 dry-run 退出码 0"
+assert_contains "code=1" "$SB/log" "S3d .team 计为代码变更"
+assert_contains "DRY-RUN 计划" "$SB/log" "S3d .team 变更打印部署计划"
+assert_empty_or_absent "$SB/go.log" "S3d dry-run 不构建"
 
 # 4) CI 红：不部署，退出码 1
 C4=$(commit_new code '会红的提交')
@@ -417,33 +522,57 @@ assert_contains "DRY-RUN 计划" "$SB/log" "S16 打印部署计划"
 assert_empty_or_absent "$SB/go.log" "S16 未构建"
 assert_empty_or_absent "$SB/systemctl.log" "S16 未重启"
 
-# 17) PII_SECRET 存在：必须先备份、stop、migrate、piirotate，再 start 新二进制
-C17=$(commit_new code 'PII rotate deploy')
+# 16c) PII dry-run 失败：fail closed，不切换二进制、不重启
 printf 'PII_SECRET=test-pii-secret-0123456789abcdef0123456789abcdef\n' >>"$SB/root/config/staging.env"
+C16C=$(commit_new code 'PII dry-run 失败')
+DEPLOYED_BEFORE_DRYRUN=$(cat "$SB/root/deployed.sha")
+printf 'OLD-BINARY\n' >"$SB/root/bin/server"
 reset_run_logs
-: >"$SB/pg_dump.log"
+write_health "staging-${C16C:0:7}"
+FAKE_PII_DRYRUN_FAIL=1 run_ad
+rc=$?
+assert_eq 1 "$rc" "S16c dry-run 失败退出码 1"
+assert_contains "dry-run 失败" "$SB/log" "S16c 日志记录 dry-run 失败"
+assert_eq "$DEPLOYED_BEFORE_DRYRUN" "$(cat "$SB/root/deployed.sha")" "S16c deployed.sha 未变"
+assert_eq "OLD-BINARY" "$(cat "$SB/root/bin/server")" "S16c 未切换 server"
+assert_empty_or_absent "$SB/systemctl.log" "S16c 未重启/停服"
+assert_contains "piirotate.next|-dry-run" "$SB/bin_exec.log" "S16c 调用 piirotate.next -dry-run"
+! compgen -G "$SB/root/bin/*.next" >/dev/null \
+  && ok "S16c 失败后不残留 *.next" || bad "S16c 失败后残留 *.next"
+
+# 17) PII_SECRET 存在且 dry-run rotate>0：必须先备份、stop、migrate、piirotate，再 start 新二进制
+C17=$(commit_new code 'PII rotate deploy')
+reset_run_logs
 write_health "staging-${C17:0:7}"
-run_ad
+FAKE_PII_DRYRUN_N=2 run_ad
 rc=$?
 assert_eq 0 "$rc" "S17 PII 轮换部署退出码 0"
+assert_contains "PII 轮换预检：rotate=2" "$SB/log" "S17 切换前 dry-run 预检"
+assert_contains "piirotate.next|-dry-run" "$SB/bin_exec.log" "S17 dry-run 在切换前执行"
+assert_contains "piirotate|" "$SB/bin_exec.log" "S17 执行实际轮换"
 assert_contains "PII 轮换前备份" "$SB/log" "S17 先备份"
+assert_contains "pii_rotating" "$SB/log" "S17 日志说明轮换进行中标记"
 assert_contains "停止 yxq-test" "$SB/log" "S17 停止旧服务"
 assert_contains "运行 PII 轮换" "$SB/log" "S17 执行轮换"
 assert_contains "systemctl stop yxq-test" "$SB/systemctl.log" "S17 先 stop"
 assert_contains "systemctl start yxq-test" "$SB/systemctl.log" "S17 后 start"
 assert_eq 0 "$(grep -c 'systemctl restart' "$SB/systemctl.log")" "S17 不再 restart"
+assert_contains "pg_dump" "$SB/pg_dump.log" "S17 轮换前 pg_dump"
 assert_eq "$C17" "$(cat "$SB/root/deployed.sha")" "S17 deployed.sha 已更新"
+assert_no_file "$SB/root/.pii_rotating" "S17 成功后删除 .pii_rotating"
+[[ -f $SB/root/.pii_rotated ]] && ok "S17 保留 .pii_rotated 信息标记" || bad "S17 缺 .pii_rotated 信息标记"
 
 # 18) PII 轮换成功后健康失败：拒绝回滚旧 binary
 C18=$(commit_new code 'PII rotate health fail')
 reset_run_logs
 write_health "staging-${C17:0:7}" # 新版本永远不匹配
-run_ad
+FAKE_PII_DRYRUN_N=2 run_ad
 rc=$?
 assert_eq 1 "$rc" "S18 轮换后健康失败退出码 1"
 assert_contains "拒绝回滚" "$SB/log" "S18 拒绝回滚旧 binary"
 assert_eq 0 "$(grep -c 'systemctl restart' "$SB/systemctl.log")" "S18 未 restart 回滚"
 assert_eq "$C17" "$(cat "$SB/root/deployed.sha")" "S18 deployed.sha 未变"
+[[ -f $SB/root/.pii_rotating ]] && ok "S18 轮换进行中标记保留" || bad "S18 轮换进行中标记丢失"
 
 # 19) env 文件缺失：切换二进制之前就失败，bin/server 保持旧内容
 C19=$(commit_new code 'env missing before switch')
@@ -457,15 +586,80 @@ assert_eq "SENTINEL-BINARY" "$(cat "$SB/root/bin/server")" "S19 未切换 server
 assert_empty_or_absent "$SB/systemctl.log" "S19 未重启服务"
 mv "$SB/root/config/staging.env.bak" "$SB/root/config/staging.env"
 
-# 20) 新进程 + 本地轮换标记存在 + 备份失败：rollback 必须拒绝旧 binary
-C20=$(commit_new code 'marker new process rollback')
+# 20) PII dry-run rotate=0：不停服、不备份、不跑 piirotate；成功后清陈旧 .pii_rotating
+C20=$(commit_new code 'PII rotate=0 普通部署')
 reset_run_logs
 write_health "staging-${C20:0:7}"
-PG_DUMP_FAIL=1 run_ad
+FAKE_PII_DRYRUN_N=0 run_ad
 rc=$?
-assert_eq 1 "$rc" "S20 备份失败退出码 1"
-assert_contains "拒绝回滚" "$SB/log" "S20 标记存在拒绝回滚"
-assert_eq 0 "$(grep -c 'systemctl restart' "$SB/systemctl.log")" "S20 未 restart 回滚"
+assert_eq 0 "$rc" "S20 rotate=0 部署退出码 0"
+assert_contains "PII 轮换预检：rotate=0" "$SB/log" "S20 预检 rotate=0"
+assert_contains "跳过停止服务/备份/轮换" "$SB/log" "S20 说明跳过轮换分支"
+assert_contains "piirotate.next|-dry-run" "$SB/bin_exec.log" "S20 仅执行 dry-run"
+assert_not_contains "piirotate|" "$SB/bin_exec.log" "S20 未执行实际 piirotate"
+assert_empty_or_absent "$SB/pg_dump.log" "S20 未跑 pg_dump"
+assert_not_contains "systemctl stop" "$SB/systemctl.log" "S20 未停服"
+assert_contains "systemctl restart yxq-test" "$SB/systemctl.log" "S20 走普通 restart"
+assert_eq "$C20" "$(cat "$SB/root/deployed.sha")" "S20 deployed.sha 已更新"
+assert_no_file "$SB/root/.pii_rotating" "S20 成功部署清除陈旧 .pii_rotating"
+[[ -f $SB/root/.pii_rotated ]] && ok "S20 永久 .pii_rotated 仍在但仅作信息" || bad "S20 .pii_rotated 丢失"
+
+# 20b) 有永久 .pii_rotated 但无 .pii_rotating：允许回滚到上一版 post-split 二进制
+C20B=$(commit_new code 'post-split rollback allowed')
+reset_run_logs
+write_health "staging-${C20:0:7}" # 新版本不匹配，触发回滚
+FAKE_PII_DRYRUN_N=0 run_ad
+rc=$?
+assert_eq 1 "$rc" "S20b 健康失败退出码 1"
+assert_contains "开始回滚" "$SB/log" "S20b 开始回滚"
+assert_not_contains "拒绝回滚" "$SB/log" "S20b 永久 .pii_rotated 不阻断回滚"
+assert_contains "回滚完成" "$SB/log" "S20b 回滚完成"
+assert_eq 2 "$(grep -c 'systemctl restart' "$SB/systemctl.log")" "S20b 部署+回滚两次 restart"
+assert_eq "$C20" "$(cat "$SB/root/deployed.sha")" "S20b deployed.sha 未变"
+
+# 20c) .pii_rotating 存在：拒绝回滚
+touch "$SB/root/.pii_rotating"
+C20C=$(commit_new code 'rotating marker blocks rollback')
+reset_run_logs
+write_health "staging-${C20:0:7}"
+FAKE_PII_DRYRUN_N=0 run_ad
+rc=$?
+assert_eq 1 "$rc" "S20c 健康失败退出码 1"
+assert_contains "拒绝回滚" "$SB/log" "S20c .pii_rotating 阻断回滚"
+assert_eq 1 "$(grep -c 'systemctl restart' "$SB/systemctl.log")" "S20c 仅部署 restart，未回滚重启"
+assert_eq "$C20" "$(cat "$SB/root/deployed.sha")" "S20c deployed.sha 未变"
+[[ -f $SB/root/.pii_rotating ]] && ok "S20c .pii_rotating 保留" || bad "S20c .pii_rotating 丢失"
+
+# 20d) 轮换分支备份失败：尚未创建 .pii_rotating，必须自动回滚旧 binary 并重启
+rm -f "$SB/root/.pii_rotating"
+C20D=$(commit_new code 'PII backup fail')
+reset_run_logs
+write_health "staging-${C20:0:7}"
+FAKE_PII_DRYRUN_N=2 PG_DUMP_FAIL=1 run_ad
+rc=$?
+assert_eq 1 "$rc" "S20d 备份失败退出码 1"
+assert_contains "数据库备份失败" "$SB/log" "S20d 记录备份失败"
+assert_contains "systemctl stop yxq-test" "$SB/systemctl.log" "S20d 已 stop"
+assert_contains "开始回滚" "$SB/log" "S20d 备份失败自动回滚旧 binary"
+assert_contains "回滚完成" "$SB/log" "S20d 回滚完成并重启"
+assert_eq 0 "$(grep -c 'systemctl start' "$SB/systemctl.log")" "S20d 未 start 新二进制"
+assert_eq "$C20" "$(cat "$SB/root/deployed.sha")" "S20d deployed.sha 未变"
+assert_no_file "$SB/root/.pii_rotating" "S20d 备份失败未创建 .pii_rotating（允许回滚）"
+
+# 20e) 轮换步骤本身失败：marker 已创建，保持 fail-closed，不回滚旧 binary
+rm -f "$SB/root/.pii_rotating"
+C20E=$(commit_new code 'PII rotate fail')
+reset_run_logs
+write_health "staging-${C20E:0:7}"
+FAKE_PII_DRYRUN_N=2 FAKE_PII_ROTATE_FAIL=1 run_ad
+rc=$?
+assert_eq 1 "$rc" "S20e piirotate 失败退出码 1"
+assert_contains "PII 轮换失败" "$SB/log" "S20e 记录轮换失败"
+assert_contains "拒绝回滚" "$SB/log" "S20e piirotate 失败保持 fail-closed"
+assert_eq 0 "$(grep -c 'systemctl start' "$SB/systemctl.log")" "S20e 未 start 新二进制"
+assert_eq "$C20" "$(cat "$SB/root/deployed.sha")" "S20e deployed.sha 未变"
+[[ -f $SB/root/.pii_rotating ]] && ok "S20e 轮换失败保留 .pii_rotating" || bad "S20e .pii_rotating 丢失"
+rm -f "$SB/root/.pii_rotating"
 
 # 21) Makefile：ops-build 覆盖运维 binary；ci/prepush 不调用它（部署侧的构建清单由 S8 断言）
 REPO_ROOT=''
@@ -487,6 +681,15 @@ else
     grep -qF -- 'ops-build' <<<"$plan" \
       && bad "S21 $target 调用了 ops-build" || ok "S21 $target 不调用 ops-build"
   done
+  unit="$REPO_ROOT/deploy/systemd/yixianqian-next-test.service"
+  for line in 'RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6' 'CapabilityBoundingSet=' \
+              'ProtectKernelTunables=true' 'ProtectKernelModules=true' 'ProtectControlGroups=true' \
+              'LockPersonality=true' 'UMask=0077'; do
+    assert_contains "$line" "$unit" "S22 systemd 含 $line"
+  done
+  grep -qE '^ReadWritePaths=.*/bin' "$unit" \
+    && bad "S22 ReadWritePaths 仍含 bin" || ok "S22 ReadWritePaths 不含 bin"
+  assert_contains 'BIN_OWNER=${YXQ_BIN_OWNER:-root:root}' "$AUTODEPLOY" "S22 bin 默认属主 root:root"
 fi
 
 echo

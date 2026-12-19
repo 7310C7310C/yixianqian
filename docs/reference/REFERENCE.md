@@ -74,6 +74,7 @@ sources: []
 | GET | `/admin/activities/{id}/edit` | `internal/httpserver/admin_routes.go` |
 | GET | `/admin/activities/{id}/poster` | `internal/httpserver/admin_routes.go` |
 | POST | `/admin/activities/{id}/poster` | `internal/httpserver/admin_routes.go` |
+| GET | `/admin/analytics` | `internal/httpserver/admin_routes.go` |
 | GET | `/admin/audit` | `internal/httpserver/admin_audit.go` |
 | GET | `/admin/audit.csv` | `internal/httpserver/admin_audit.go` |
 | GET | `/admin/broadcasts` | `internal/httpserver/admin_broadcasts.go` |
@@ -235,10 +236,12 @@ sources: []
 | GET | `/password` | `internal/httpserver/admin_routes.go` |
 | POST | `/password` | `internal/httpserver/admin_routes.go` |
 | GET | `/profile/photo/{id}` | `internal/httpserver/profile_routes.go` |
+| GET | `/readyz` | `internal/httpserver/routes.go` |
 | GET | `/register` | `internal/httpserver/register_routes.go` |
 | POST | `/register` | `internal/httpserver/register_routes.go` |
 | GET | `/register/done` | `internal/httpserver/register_routes.go` |
 | GET | `/register/regions` | `internal/httpserver/register_routes.go` |
+| GET | `/robots.txt` | `internal/httpserver/routes.go` |
 | GET | `/static/` | `internal/httpserver/routes.go` |
 | GET | `/welcome` | `internal/httpserver/register_routes.go` |
 | GET | `/{$}` | `internal/httpserver/routes.go` |
@@ -247,11 +250,11 @@ sources: []
 
 | 前缀 | 数量 |
 |---|---:|
-| `/admin` | 40 |
+| `/admin` | 41 |
 | `/api` | 28 |
 | `/legacy` | 90 |
-| 其他 | 26 |
-| **合计** | **184** |
+| 其他 | 28 |
+| **合计** | **187** |
 
 ## 4. 环境变量（key 集合对比）
 
@@ -268,7 +271,7 @@ sources: []
 | `DATABASE_URL` | 是 | 是 |
 | `DB_MAX_CONNS` | 是 | 是（注释默认值） |
 | `DB_MIN_CONNS` | 是 | 是（注释默认值） |
-| `FACE_MODEL_PATH` | — | 是（注释默认值） |
+| `FACE_MODEL_PATH` | 是 | 是（注释默认值） |
 | `FACE_PROBE_CMD` | 是 | 是 |
 | `FACE_PROBE_TIMEOUT` | 是 | 是 |
 | `HEIC_ENABLED` | 是 | 是 |
@@ -337,6 +340,7 @@ sources: []
 | 0014 | `0014_privacy_consent.sql` | 0014: explicit sensitive-PII consent at registration (PIPL 14/17). |
 | 0015 | `0015_pii_rotation.sql` | 0015: persistent PII key-rotation marker. cmd/piirotate writes this row in |
 | 0016 | `0016_face_margins.sql` | 0016: 黑边裁切边距（相对原图比例，0~1，v1 faces.tb/lr）。 |
+| 0017 | `0017_data_consistency_guards.sql` | 0017: 数据一致性护栏。 |
 
 ## 6. make targets
 

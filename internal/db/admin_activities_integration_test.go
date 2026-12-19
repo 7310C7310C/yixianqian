@@ -2,6 +2,7 @@ package db
 
 import (
 	"errors"
+	"sync"
 	"testing"
 
 	"github.com/7310C7310C/yixianqian/internal/platform"
@@ -344,4 +345,115 @@ func containsID(ids []int64, want int64) bool {
 		}
 	}
 	return false
+}
+
+func adminActivityInputFrom(a Activity) AdminActivityInput {
+	return AdminActivityInput{
+		Name:            a.Name,
+		Description:     a.Description,
+		Location:        a.Location,
+		Condition:       a.Condition,
+		MaxSignup:       a.MaxSignup,
+		Fee:             a.Fee,
+		Food:            a.Food,
+		Status:          a.Status,
+		GroupEnabled:    a.GroupEnabled,
+		MalePerGroup:    a.MalePerGroup,
+		FemalePerGroup:  a.FemalePerGroup,
+		OnetooneEnabled: a.OnetooneEnabled,
+		SigninEnabled:   a.SigninEnabled,
+		SigninCode:      a.SigninCode,
+		PublishAt:       a.PublishAt,
+		StartAt:         a.StartAt,
+		EndAt:           a.EndAt,
+	}
+}
+
+// TestIntegrationAdminUpdateActivityCapacityLockAndValidation covers the
+// admin-update race: max_signup cannot drop below the current signup count, and
+// a concurrent UpdateActivity/signup pair still leaves current <= max.
+func TestIntegrationAdminUpdateActivityCapacityLockAndValidation(t *testing.T) {
+	d, ctx := openActivitiesTestDB(t)
+	user1 := createActivityFixtureUser(t, d, ctx, "容量甲")
+	user2 := createActivityFixtureUser(t, d, ctx, "容量乙")
+	activity := createActivityFixture(t, d, ctx, activityFixtureOptions{MaxSignup: 5})
+	for _, uid := range []int64{user1, user2} {
+		if _, err := d.SignupActivity(ctx, uid, activity.ActivityNo); err != nil {
+			t.Fatalf("signup %d: %v", uid, err)
+		}
+	}
+	base := adminActivityInputFrom(reloadActivity(t, d, ctx, activity.ID))
+
+	tooLow := base
+	tooLow.MaxSignup = 1
+	if _, err := d.UpdateActivity(ctx, activity.ID, tooLow); err == nil {
+		t.Fatal("UpdateActivity accepted max_signup below current_signup")
+	} else {
+		var ve *ValidationError
+		if !errors.As(err, &ve) || ve.Field != "max_signup" {
+			t.Fatalf("low max_signup err = %v, want ValidationError(max_signup)", err)
+		}
+	}
+	if got := reloadActivity(t, d, ctx, activity.ID); got.MaxSignup != 5 || got.CurrentSignup != 2 {
+		t.Fatalf("activity after rejected update = %+v", got)
+	}
+
+	atCurrent := base
+	atCurrent.MaxSignup = 2
+	if updated, err := d.UpdateActivity(ctx, activity.ID, atCurrent); err != nil || updated.MaxSignup != 2 {
+		t.Fatalf("update max_signup=current: activity=%+v err=%v", updated, err)
+	}
+	unlimited := base
+	unlimited.MaxSignup = 0
+	if updated, err := d.UpdateActivity(ctx, activity.ID, unlimited); err != nil || updated.MaxSignup != 0 {
+		t.Fatalf("update max_signup=0: activity=%+v err=%v", updated, err)
+	}
+	negative := base
+	negative.MaxSignup = -1
+	if _, err := d.UpdateActivity(ctx, activity.ID, negative); err == nil {
+		t.Fatal("UpdateActivity accepted negative max_signup")
+	}
+
+	// 并发：一个把名额降到 1，一个让第二人报名。两者争同一活动行锁，结果只能
+	// 是一个成功，且最终满足 current_signup <= max_signup（或 max=0 不限）。
+	for i := 0; i < 10; i++ {
+		act := createActivityFixture(t, d, ctx, activityFixtureOptions{MaxSignup: 10})
+		if _, err := d.SignupActivity(ctx, user1, act.ActivityNo); err != nil {
+			t.Fatalf("iteration %d initial signup: %v", i, err)
+		}
+		in := adminActivityInputFrom(act)
+		in.MaxSignup = 1
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		var signupErr, updateErr error
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			<-start
+			_, signupErr = d.SignupActivity(ctx, user2, act.ActivityNo)
+		}()
+		go func() {
+			defer wg.Done()
+			<-start
+			_, updateErr = d.UpdateActivity(ctx, act.ID, in)
+		}()
+		close(start)
+		wg.Wait()
+		got := reloadActivity(t, d, ctx, act.ID)
+		if got.MaxSignup > 0 && got.CurrentSignup > got.MaxSignup {
+			t.Fatalf("iteration %d invariant broken: current=%d max=%d", i, got.CurrentSignup, got.MaxSignup)
+		}
+		if (signupErr == nil) == (updateErr == nil) {
+			t.Fatalf("iteration %d want exactly one success: signupErr=%v updateErr=%v", i, signupErr, updateErr)
+		}
+		if updateErr != nil {
+			var ve *ValidationError
+			if !errors.As(updateErr, &ve) || ve.Field != "max_signup" {
+				t.Fatalf("iteration %d update err = %v, want ValidationError(max_signup)", i, updateErr)
+			}
+		}
+		if signupErr != nil && !errors.Is(signupErr, ErrActivityFull) {
+			t.Fatalf("iteration %d signup err = %v, want ErrActivityFull", i, signupErr)
+		}
+	}
 }

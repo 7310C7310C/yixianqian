@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "verified_at": "2026-11-08",
+  "verified_at": "2026-12-19",
   "margin_percent": 10,
   "baseline_ref": "origin/main@748c712; app_min baseline 49,540; budget 54,494; 变更历史见 notes",
   "notes": [
@@ -36,23 +36,26 @@
     "2026-11-07：牵线⇄全览改为跟手拖拽过场（进入时全览页跟手盖上来、返回时全览页滑走露出牵线；点 tab/返回键走同一动画，去掉顶部/底部提示条）；shell 实测 30,796B → baseline 27,978→28,000、budget 30,776→30,800；app.min 实测 60,673B（牵线页跟手位移+缩放、底栏同步；回牵线清掉切卡动画方向）→ baseline 53,842→55,160、budget 59,226→60,676；initial_render 实测 26,434B（预算内不变）；page chunks 实测 53,074B（预算内不变）；critical CSS 8,732B 不变。",
     "2026-11-07：桌面 Chrome/Edge 滚动条跟随日夜主题（卡片资料/留言、全览网格、抽屉/列表等；仅 hover/精确指针设备，放 @media 里避免进 critical）。shell 实测 30,840B → baseline 28,000→28,040、budget 30,800→30,844；critical CSS 实测 8,777B → baseline 7,946→7,983、budget 8,740→8,781；first_load 实测 266,741B → baseline 242,310→242,496、budget 266,541→266,745；app.min 60,673B、page chunks 53,074B 不变。",
     "2026-11-08：PM 要求登录后 SPA 浏览器标题统一为「一线牵 · 祝你早日找到另一半」（匿名首页 title 早已一致，仅 SPA 壳补齐同一文案）；shell 实测 30,868B → baseline 28,040→28,066、budget 30,844→30,872；first_load 实测 266,769B → baseline 242,496→242,521、budget 266,745→266,773；app.min/page chunks/critical CSS 不变。",
-    "2026-12-14：assetVersion 改为 web/static 内容哈希（6 hex，替代手写 170）；shell 实测 +9B（30,868→30,877；版本串从 3 位变 6 位 ×15 处），shell baseline 28,066→28,071、budget 30,872→30,878；first_load baseline 242,521→242,526、budget 266,773→266,779。"
+    "2026-12-14：assetVersion 改为 web/static 内容哈希（6 hex，替代手写 170）；shell 实测 +9B（30,868→30,877；版本串从 3 位变 6 位 ×15 处），shell baseline 28,066→28,071、budget 30,872→30,878；first_load baseline 242,521→242,526、budget 266,773→266,779。",
+    "2026-12-19：前端稳定性/可访问性修复（请求序号与失败保留、图片失败占位、门禁加载、错误上报、键盘/对话框语义、对比度 token、触控区等真实 UI 改动）；实测 gzip：shell_gzip 基线 28,071→28,622、budget 30,878→31,484；app_min_gzip 基线 55,160→55,800、budget 60,676→61,380；initial_render_gzip 基线 25,034→25,483、budget 27,538→28,031；critical_css_gzip 基线 7,983→8,180、budget 8,781→8,998；page_chunks_gzip 基线 48,325→49,592、budget 53,157→54,551；first_load_static_gzip 基线 242,526→245,719、budget 266,779→270,290；（实测值即新 budget：shell 31,484B、app.min 61,380B、initial_render 28,031B、critical_css 8,998B、page_chunks 54,551B、first_load 270,290B，余量 0B）。",
+    "2026-12-19（复核修复）：app_min_gzip baseline 55,800→55,810、budget 61,380→61,391（实测 61,391B；前次预算余量 0，新增 loadCards 导出导致 +11B/+9B）。",
+    "2026-12-19（复核修复）：first_load_static_gzip baseline 245,719→245,727、budget 270,290→270,299（实测 270,299B；前次预算余量 0，新增 loadCards 导出导致 +11B/+9B）。"
   ],
   "limits": {
     "shell_gzip": {
       "label": "SPA 壳（含 critical CSS）",
-      "baseline_bytes": 28071,
-      "budget_bytes": 30878
+      "baseline_bytes": 28622,
+      "budget_bytes": 31484
     },
     "app_min_gzip": {
       "label": "app.min.js",
-      "baseline_bytes": 55160,
-      "budget_bytes": 60676
+      "baseline_bytes": 55810,
+      "budget_bytes": 61391
     },
     "initial_render_gzip": {
       "label": "app.render.js（根 + cards）",
-      "baseline_bytes": 25034,
-      "budget_bytes": 27538
+      "baseline_bytes": 25483,
+      "budget_bytes": 28031
     },
     "vant_subset_js_gzip": {
       "label": "Vant 子集 JS",
@@ -66,18 +69,18 @@
     },
     "critical_css_gzip": {
       "label": "首屏 critical CSS",
-      "baseline_bytes": 7983,
-      "budget_bytes": 8781
+      "baseline_bytes": 8180,
+      "budget_bytes": 8998
     },
     "page_chunks_gzip": {
       "label": "页面懒加载 chunks 合计",
-      "baseline_bytes": 48325,
-      "budget_bytes": 53157
+      "baseline_bytes": 49592,
+      "budget_bytes": 54551
     },
     "first_load_static_gzip": {
       "label": "首载静态估算（不含 API/图片）",
-      "baseline_bytes": 242526,
-      "budget_bytes": 266779
+      "baseline_bytes": 245727,
+      "budget_bytes": 270299
     }
   },
   "bootstrap_allowance_bytes": 3309

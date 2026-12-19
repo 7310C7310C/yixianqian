@@ -19,6 +19,11 @@ func (a *App) handleFeedbackSubmit(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// 观察员只读：反馈会写入 suggestions，观察员账号不得提交。
+	if user.AccountKind == "observer" || user.AccountStatus == "observer" {
+		a.renderError(w, r, http.StatusForbidden, "无权限", "观察员账号仅可浏览，不能提交反馈。")
+		return
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
 	if err := r.ParseForm(); err != nil {
 		a.renderError(w, r, http.StatusBadRequest, "表单格式错误", "请重新整理后再试。")

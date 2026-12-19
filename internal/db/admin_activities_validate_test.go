@@ -65,6 +65,14 @@ func TestAdminActivityInputValidate(t *testing.T) {
 		}
 	})
 
+	t.Run("negative max signup rejected", func(t *testing.T) {
+		in := base()
+		in.MaxSignup = -1
+		if err := in.Validate(); err == nil {
+			t.Fatal("negative max_signup was accepted")
+		}
+	})
+
 	t.Run("end must not precede start", func(t *testing.T) {
 		in := base()
 		in.StartAt = &start

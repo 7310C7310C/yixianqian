@@ -180,7 +180,7 @@ func TestIntegrationCardPhotoAuthorizationMatrix(t *testing.T) {
 	expectPhotoStatus(t, adminClient, "/cards/photo/"+ownerPhoto+"?size=thumb", http.StatusOK)
 
 	// 观察员本身可浏览，但没有关系/牌堆 grant 时不得看照片。
-	_, observerClient := authzUser(t, env, "U-AUTHZ-OBS", "观察员", "女性", "observer", "observer")
+	observer, observerClient := authzUser(t, env, "U-AUTHZ-OBS", "观察员", "女性", "observer", "observer")
 	expectPhotoStatus(t, observerClient, "/cards/photo/"+ownerPhoto+"?size=thumb", http.StatusNotFound)
 
 	// 禁用账号：账号门禁 403（不是照片存在性 404）。
@@ -189,6 +189,12 @@ func TestIntegrationCardPhotoAuthorizationMatrix(t *testing.T) {
 		t.Fatalf("disable viewer: %v", err)
 	}
 	expectPhotoStatus(t, disabledClient, "/cards/photo/"+ownerPhoto+"?size=thumb", http.StatusForbidden)
+
+	// Keep the shared test DB clean: this test grants super_admin, which would
+	// otherwise break later packages' "last super_admin" assumptions.
+	cleanupHTTPUsers(t, env, owner.ID, stranger.ID, viewer.ID, likeViewer.ID,
+		mutualViewer.ID, activityViewer.ID, messageViewer.ID, adminViewer.ID,
+		observer.ID, disabledUser.ID)
 
 	// 匿名 401；猜测/不存在的 UUID 404。
 	anonymous := newWSClient(t, env.server.URL)

@@ -221,7 +221,23 @@ func (a *App) legacyMessageViewGate(w http.ResponseWriter, r *http.Request, user
 	return true
 }
 
+// legacyObserverWriteBlock rejects write actions for read-only observer accounts
+// (message delete/report and other message-adjacent writes). Read/已读 paths
+// keep using legacyMessageViewGate.
+func (a *App) legacyObserverWriteBlock(w http.ResponseWriter, user db.User) bool {
+	if user.AccountKind == "observer" || user.AccountStatus == "observer" {
+		legacyError(w, http.StatusForbidden, "观察员账号仅可浏览，不能执行该操作。")
+		return true
+	}
+	return false
+}
+
 func (a *App) legacyMessagePostGate(w http.ResponseWriter, r *http.Request, user db.User) bool {
+	// 观察员只读：账号本身（account_kind/account_status）是观察员时一律不能留言。
+	if user.AccountKind == "observer" || user.AccountStatus == "observer" {
+		legacyError(w, http.StatusForbidden, "观察员账号仅可浏览，不能留言。")
+		return false
+	}
 	status, err := a.db.GetAccountStatus(r.Context(), user.ID)
 	if errors.Is(err, db.ErrNotFound) {
 		legacyError(w, http.StatusForbidden, "账号目前无法使用，请联络管理员")
@@ -751,6 +767,9 @@ func (a *App) handleLegacyMessageDelete(w http.ResponseWriter, r *http.Request) 
 	if !a.legacyWriteCSRF(w, r) {
 		return
 	}
+	if a.legacyObserverWriteBlock(w, user) {
+		return
+	}
 	if !a.legacyMessageViewGate(w, r, user) {
 		return
 	}
@@ -791,6 +810,9 @@ func (a *App) handleLegacyMessageReport(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if !a.legacyWriteCSRF(w, r) {
+		return
+	}
+	if a.legacyObserverWriteBlock(w, user) {
 		return
 	}
 	if !a.legacyMessageViewGate(w, r, user) {

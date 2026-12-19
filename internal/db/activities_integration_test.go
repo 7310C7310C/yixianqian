@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"sync"
 	"testing"
 	"time"
 )
@@ -445,5 +446,128 @@ func TestIntegrationCancelRefundPriority(t *testing.T) {
 	}
 	if balance, err := d.PointsBalance(ctx, user); err != nil || balance != 70 {
 		t.Fatalf("balance after cancelled priority = %d err=%v, want 70", balance, err)
+	}
+}
+
+// TestIntegrationCancelSignupAtomicRefund proves the cancellation and the
+// priority refund share one transaction: a refund failure rolls back the signup
+// and activity counter instead of leaving a cancelled signup with an active
+// priority order that a retry cannot refund.
+func TestIntegrationCancelSignupAtomicRefund(t *testing.T) {
+	d, ctx := openActivitiesTestDB(t)
+	user := createActivityFixtureUser(t, d, ctx, "退穗原子性")
+	pointsGrant(t, d, ctx, user, 100, "cancel-atomic-refund")
+
+	farStart := time.Now().Add(72 * time.Hour)
+	activity := createActivityFixture(t, d, ctx, activityFixtureOptions{MaxSignup: 10, StartAt: &farStart})
+	order, err := d.RedeemPoints(ctx, user, RedeemRequest{Item: RedeemItemPriority, ActivityID: activity.ActivityNo})
+	if err != nil {
+		t.Fatalf("redeem priority: %v", err)
+	}
+	if order.LedgerID == nil {
+		t.Fatal("priority order missing ledger id")
+	}
+	if _, err := d.SignupActivity(ctx, user, activity.ActivityNo); err != nil {
+		t.Fatal(err)
+	}
+
+	// 制造退穗失败：清掉扣穗流水引用，RefundRedemption 会返回 ErrPointsUnavailable。
+	if _, err := d.pool.Exec(ctx,
+		`UPDATE points_redemptions SET ledger_id = NULL WHERE id = $1`, order.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.CancelSignup(ctx, user, activity.ActivityNo); !errors.Is(err, ErrPointsUnavailable) {
+		t.Fatalf("cancel with broken refund err = %v, want ErrPointsUnavailable", err)
+	}
+	var signupStatus string
+	if err := d.pool.QueryRow(ctx,
+		`SELECT status FROM signups WHERE activity_id = $1 AND user_id = $2`,
+		activity.ID, user).Scan(&signupStatus); err != nil {
+		t.Fatal(err)
+	}
+	if signupStatus != SignupStatusSigned {
+		t.Fatalf("signup status after failed refund = %q, want %q", signupStatus, SignupStatusSigned)
+	}
+	if got := reloadActivity(t, d, ctx, activity.ID); got.CurrentSignup != 1 {
+		t.Fatalf("current_signup after failed refund = %d, want 1", got.CurrentSignup)
+	}
+	storedOrder, err := d.GetRedemption(ctx, order.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if storedOrder.Status != RedeemStatusActive {
+		t.Fatalf("priority order status after failed refund = %q, want active", storedOrder.Status)
+	}
+	if balance, err := d.PointsBalance(ctx, user); err != nil || balance != 70 {
+		t.Fatalf("balance after failed refund = %d err=%v, want 70", balance, err)
+	}
+
+	// 修复后可重试：取消、退穗与计数回滚一次完成。
+	if _, err := d.pool.Exec(ctx,
+		`UPDATE points_redemptions SET ledger_id = $2 WHERE id = $1`, order.ID, *order.LedgerID); err != nil {
+		t.Fatal(err)
+	}
+	result, err := d.CancelSignup(ctx, user, activity.ActivityNo)
+	if err != nil {
+		t.Fatalf("retry cancel: %v", err)
+	}
+	if result.RefundPoints != order.Cost {
+		t.Fatalf("refund points = %d, want %d", result.RefundPoints, order.Cost)
+	}
+	if result.Signup.Status != SignupStatusCancelled {
+		t.Fatalf("result signup status = %q, want cancelled", result.Signup.Status)
+	}
+	if got := reloadActivity(t, d, ctx, activity.ID); got.CurrentSignup != 0 {
+		t.Fatalf("current_signup after retry cancel = %d, want 0", got.CurrentSignup)
+	}
+	if balance, err := d.PointsBalance(ctx, user); err != nil || balance != 100 {
+		t.Fatalf("balance after retry cancel = %d err=%v, want 100", balance, err)
+	}
+	refunded, err := d.GetRedemption(ctx, order.ID)
+	if err != nil || refunded.Status != RedeemStatusRefunded {
+		t.Fatalf("priority order after retry = %+v err=%v, want refunded", refunded, err)
+	}
+}
+
+// TestIntegrationCancelAndRefundConcurrentLockOrder 验证取消报名退穗与管理员
+// 退款对同一兑换单并发时不会 ABBA 死锁（两者锁序统一为 users → redemption）。
+func TestIntegrationCancelAndRefundConcurrentLockOrder(t *testing.T) {
+	d, ctx := openActivitiesTestDB(t)
+	for i := 0; i < 5; i++ {
+		user := createActivityFixtureUser(t, d, ctx, "并发退穗")
+		pointsGrant(t, d, ctx, user, 100, "concurrent-lock-order-"+time.Now().Format("150405.000000")+string(rune('a'+i)))
+		farStart := time.Now().Add(72 * time.Hour)
+		activity := createActivityFixture(t, d, ctx, activityFixtureOptions{MaxSignup: 10, StartAt: &farStart})
+		order, err := d.RedeemPoints(ctx, user, RedeemRequest{Item: RedeemItemPriority, ActivityID: activity.ActivityNo})
+		if err != nil {
+			t.Fatalf("redeem priority: %v", err)
+		}
+		if _, err := d.SignupActivity(ctx, user, activity.ActivityNo); err != nil {
+			t.Fatal(err)
+		}
+		start := make(chan struct{})
+		errs := make(chan error, 2)
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			<-start
+			_, err := d.CancelSignup(ctx, user, activity.ActivityNo)
+			errs <- err
+		}()
+		go func() {
+			defer wg.Done()
+			<-start
+			_, err := d.RefundRedemption(ctx, order.ID, "并发管理员退款", "", nil, "")
+			errs <- err
+		}()
+		close(start)
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			if err != nil && !errors.Is(err, ErrAlreadyCancelled) {
+				t.Fatalf("iteration %d: concurrent cancel/refund error: %v", i, err)
+			}
+		}
 	}
 }

@@ -169,12 +169,7 @@ func (a *App) handleAdminMatchingPage(w http.ResponseWriter, r *http.Request, ac
 // handleAdminRecommendRun 手动重跑本周推荐名单。生成器本身幂等：同一周重跑
 // 只做「剔除失效 + 补空位」，跨周才换批，所以按钮不会把当周名单打乱。
 func (a *App) handleAdminRecommendRun(w http.ResponseWriter, r *http.Request, access adminAccess) {
-	if err := r.ParseForm(); err != nil {
-		a.renderError(w, r, http.StatusBadRequest, "操作失败", "表单格式不正确，请重试。")
-		return
-	}
-	if !a.formCSRFValid(r) {
-		a.renderError(w, r, http.StatusForbidden, "操作被拒绝", "表单已过期，请刷新页面后重试。")
+	if !a.adminFormPost(w, r) {
 		return
 	}
 	result, err := a.db.GenerateWeeklyRecommendations(r.Context(), a.clock.Now())

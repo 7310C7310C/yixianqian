@@ -338,7 +338,8 @@ func TestTencentFaceConfigParsesEnv(t *testing.T) {
 }
 
 func TestTencentFaceEnabledWithoutCredentialsIsAllowed(t *testing.T) {
-	// 缺凭证不能阻断启动：运行期 fail-open，只在 server 启动时警告。
+	// 配置解析本身允许 flag=on 缺凭证（工具/测试可检查配置）；但 httpserver.New
+	// 与 facebackfill 启动前会按 DECISIONS §1.3 拒绝运行（fail-fast）。
 	env := minimalEnv()
 	env["TENCENT_FACE_ENABLED"] = "true"
 	cfg, err := LoadFrom(envGetter(env))

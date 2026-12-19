@@ -611,6 +611,33 @@ func (d *DB) RefundRedemption(ctx context.Context, redemptionID int64, reason, k
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	// 统一锁序（用户 → 兑换单），与 CancelSignup/RedeemPoints 一致，避免与
+	// CancelSignup 退穗并发时 ABBA 死锁（后者已持用户锁再锁同一兑换单）。
+	var ownerID int64
+	err = tx.QueryRow(ctx,
+		`SELECT user_id FROM points_redemptions WHERE id = $1`, redemptionID).Scan(&ownerID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, pointsError(ErrPointsNotFound, "兑换单不存在。")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("db: load redemption owner: %w", err)
+	}
+	if err := lockPointsUser(ctx, tx, ownerID); err != nil {
+		return nil, err
+	}
+
+	res, err := refundRedemptionTx(ctx, tx, redemptionID, reason, kind, operatorID, status)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("db: commit redemption refund: %w", err)
+	}
+	return res, nil
+}
+
+func refundRedemptionTx(ctx context.Context, tx pgx.Tx, redemptionID int64,
+	reason, kind string, operatorID *int64, status string) (*PointsRefundResult, error) {
 	order, err := pointsRedemptionFromRow(tx.QueryRow(ctx,
 		`SELECT `+pointsRedemptionColumns+` FROM points_redemptions WHERE id = $1 FOR UPDATE`,
 		redemptionID))
@@ -622,15 +649,9 @@ func (d *DB) RefundRedemption(ctx context.Context, redemptionID int64, reason, k
 	}
 	if order.Status != RedeemStatusActive && order.Status != RedeemStatusPending &&
 		order.Status != RedeemStatusRecommended {
-		if err := tx.Commit(ctx); err != nil {
-			return nil, fmt.Errorf("db: commit redemption refund: %w", err)
-		}
 		return nil, nil
 	}
 	if order.RefundKey != nil && *order.RefundKey != "" {
-		if err := tx.Commit(ctx); err != nil {
-			return nil, fmt.Errorf("db: commit redemption refund: %w", err)
-		}
 		return nil, nil
 	}
 	if order.LedgerID == nil {
@@ -646,9 +667,6 @@ func (d *DB) RefundRedemption(ctx context.Context, redemptionID int64, reason, k
 		operatorID, refundKey)
 	if err != nil {
 		if errors.Is(err, ErrPointsDuplicate) {
-			if err := tx.Commit(ctx); err != nil {
-				return nil, fmt.Errorf("db: commit redemption refund: %w", err)
-			}
 			return nil, nil
 		}
 		return nil, err
@@ -666,9 +684,6 @@ func (d *DB) RefundRedemption(ctx context.Context, redemptionID int64, reason, k
 	if err != nil {
 		return nil, err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, fmt.Errorf("db: commit redemption refund: %w", err)
-	}
 	return &PointsRefundResult{Redemption: updated, RefundEntryID: entry.ID, Balance: balance}, nil
 }
 
@@ -683,6 +698,18 @@ func (d *DB) MarkRedemption(ctx context.Context, redemptionID int64, status, not
 		return Redemption{}, fmt.Errorf("db: begin redemption update: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	updated, err := markRedemptionTx(ctx, tx, redemptionID, status, note)
+	if err != nil {
+		return Redemption{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Redemption{}, fmt.Errorf("db: commit redemption update: %w", err)
+	}
+	return updated, nil
+}
+
+func markRedemptionTx(ctx context.Context, tx pgx.Tx, redemptionID int64,
+	status, note string) (Redemption, error) {
 	order, err := pointsRedemptionFromRow(tx.QueryRow(ctx,
 		`SELECT `+pointsRedemptionColumns+` FROM points_redemptions WHERE id = $1 FOR UPDATE`,
 		redemptionID))
@@ -703,9 +730,6 @@ func (d *DB) MarkRedemption(ctx context.Context, redemptionID int64, status, not
 	updated, err := redemptionByIDTx(ctx, tx, order.ID)
 	if err != nil {
 		return Redemption{}, err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return Redemption{}, fmt.Errorf("db: commit redemption update: %w", err)
 	}
 	return updated, nil
 }
@@ -843,16 +867,36 @@ type PriorityCancelResult struct {
 // when the 48-hour rule passes; otherwise mark the order cancelled without a
 // refund. Returns nil when there is no active priority order.
 func (d *DB) CancelPriorityOnSignupCancel(ctx context.Context, userID int64, activityKey string, hoursToStart *float64, note string) (*PriorityCancelResult, error) {
-	act, err := d.GetPointsActivity(ctx, activityKey)
+	tx, err := d.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("db: begin priority cancel: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	res, err := cancelPriorityOnSignupCancelTx(ctx, tx, userID, activityKey, hoursToStart, note)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("db: commit priority cancel: %w", err)
+	}
+	return res, nil
+}
+
+// cancelPriorityOnSignupCancelTx is the transactional core shared by the
+// standalone API and CancelSignup: the signup cancel and the points refund /
+// close must commit or roll back together.
+func cancelPriorityOnSignupCancelTx(ctx context.Context, tx pgx.Tx, userID int64,
+	activityKey string, hoursToStart *float64, note string) (*PriorityCancelResult, error) {
+	act, err := getPointsActivity(ctx, tx, activityKey)
 	if err != nil {
 		return nil, err
 	}
 	ref := fmt.Sprintf("%d", act.ID)
 	var id int64
-	err = d.pool.QueryRow(ctx,
+	err = tx.QueryRow(ctx,
 		`SELECT id FROM points_redemptions
 		 WHERE user_id = $1 AND item = $2 AND ref_id = $3
-		 ORDER BY id DESC LIMIT 1`,
+		 ORDER BY id DESC LIMIT 1 FOR UPDATE`,
 		userID, RedeemItemPriority, ref).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -860,23 +904,27 @@ func (d *DB) CancelPriorityOnSignupCancel(ctx context.Context, userID int64, act
 	if err != nil {
 		return nil, fmt.Errorf("db: find priority order: %w", err)
 	}
-	order, err := d.GetRedemption(ctx, id)
+	order, err := pointsRedemptionFromRow(tx.QueryRow(ctx,
+		`SELECT `+pointsRedemptionColumns+` FROM points_redemptions WHERE id = $1`, id))
+	if errors.Is(err, ErrNotFound) {
+		return nil, pointsError(ErrPointsNotFound, "兑换单不存在。")
+	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("db: get redemption: %w", err)
 	}
 	if order.Status != RedeemStatusActive {
 		return nil, nil
 	}
-	cfg, err := d.GetPointsConfig(ctx)
+	cfg, _, err := loadPointsConfig(ctx, tx)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("db: get points config: %w", err)
 	}
 	if CanCancelPriority(cfg, hoursToStart) {
 		reason := strings.TrimSpace(note)
 		if reason == "" {
 			reason = "活动开始 48 小时前主动取消报名"
 		}
-		res, err := d.RefundRedemption(ctx, order.ID, reason, PointsKindRefund, &userID, RedeemStatusRefunded)
+		res, err := refundRedemptionTx(ctx, tx, order.ID, reason, PointsKindRefund, &userID, RedeemStatusRefunded)
 		if err != nil || res == nil {
 			return nil, err
 		}
@@ -887,7 +935,7 @@ func (d *DB) CancelPriorityOnSignupCancel(ctx context.Context, userID int64, act
 			Balance:  res.Balance,
 		}, nil
 	}
-	updated, err := d.MarkRedemption(ctx, order.ID, RedeemStatusCancelled, "活动开始前 48 小时内取消，不退穗")
+	updated, err := markRedemptionTx(ctx, tx, order.ID, RedeemStatusCancelled, "活动开始前 48 小时内取消，不退穗")
 	if err != nil {
 		return nil, err
 	}

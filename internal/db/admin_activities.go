@@ -319,6 +319,12 @@ func IsFourDigitCode(raw string) bool {
 // 4-digit code, and the end time cannot precede the start time. Callers must
 // run clean() first so trimmed values are validated.
 func (in AdminActivityInput) Validate() error {
+	if in.MaxSignup < 0 {
+		return &ValidationError{
+			Field:   "max_signup",
+			Message: "名额上限不能为负数（0 表示不限）。",
+		}
+	}
 	if in.GroupEnabled && in.OnetooneEnabled {
 		return &ValidationError{
 			Field:   "onetoone_enabled",
@@ -398,12 +404,31 @@ func (d *DB) CreateActivity(ctx context.Context, in AdminActivityInput) (Activit
 }
 
 // UpdateActivity updates the editable fields; current_signup is preserved.
+// The activity row is locked for the whole validation + update so an admin
+// lowering max_signup cannot race a signup/cancel incrementing current_signup.
 func (d *DB) UpdateActivity(ctx context.Context, id int64, in AdminActivityInput) (Activity, error) {
 	in = in.clean()
+	tx, err := d.pool.Begin(ctx)
+	if err != nil {
+		return Activity{}, fmt.Errorf("db: begin update activity: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	current, err := scanAdminActivity(tx.QueryRow(ctx,
+		"SELECT "+activityColumns+" FROM activities WHERE id = $1 FOR UPDATE", id))
+	if err != nil {
+		return Activity{}, err
+	}
 	if err := in.Validate(); err != nil {
 		return Activity{}, err
 	}
-	row := d.pool.QueryRow(ctx, `
+	if in.MaxSignup > 0 && current.CurrentSignup > in.MaxSignup {
+		return Activity{}, &ValidationError{
+			Field:   "max_signup",
+			Message: fmt.Sprintf("当前已有 %d 人报名，名额上限不能低于当前报名人数。", current.CurrentSignup),
+		}
+	}
+	row := tx.QueryRow(ctx, `
 		UPDATE activities SET
 			name=$2, description=$3, location=$4, condition=$5, max_signup=$6,
 			fee=$7, food=$8, status=$9, group_enabled=$10, male_per_group=$11,
@@ -421,6 +446,9 @@ func (d *DB) UpdateActivity(ctx context.Context, id int64, in AdminActivityInput
 	}
 	if err != nil {
 		return Activity{}, fmt.Errorf("db: update activity: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Activity{}, fmt.Errorf("db: commit update activity: %w", err)
 	}
 	return activity, nil
 }

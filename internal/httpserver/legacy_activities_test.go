@@ -412,27 +412,67 @@ func TestIntegrationLegacyActivitiesFlow(t *testing.T) {
 }
 
 func TestIntegrationLegacyRosterFeatureFlag(t *testing.T) {
-	env := setupActivitiesHTTPEnv(t, func(cfg *config.Config) {
-		cfg.ActivityRosterDisabled = true
-	})
-	viewer, client := env.createUser(t, "U-LGROSTER", "名单甲", "active", "user")
-	other, _ := env.createUser(t, "U-LGROSTER2", "名单乙", "active", "user")
-	cleanupHTTPUsers(t, env, viewer.ID, other.ID)
-	activityID, activityNo := createHTTPActivity(t, env, 0, false, "")
-	legacySignupRow(t, env, activityID, viewer.ID)
-	legacySignupRow(t, env, activityID, other.ID)
+	for _, tc := range []struct {
+		name     string
+		disabled bool
+	}{
+		{"default_hidden", true},
+		{"enabled_visible", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := setupActivitiesHTTPEnv(t, func(cfg *config.Config) {
+				cfg.ActivityRosterDisabled = tc.disabled
+			})
+			viewer, client := env.createUser(t, "U-LGROSTER", "名单甲", "active", "user")
+			other, _ := env.createUser(t, "U-LGROSTER2", "名单乙", "active", "user")
+			cleanupHTTPUsers(t, env, viewer.ID, other.ID)
+			activityID, activityNo := createHTTPActivity(t, env, 0, false, "")
+			legacySignupRow(t, env, activityID, viewer.ID)
+			legacySignupRow(t, env, activityID, other.ID)
 
-	resp := client.get("/legacy/api/activities/" + activityNo + "/signups")
-	var payload struct {
-		Visible bool `json:"visible"`
-		Count   int  `json:"count"`
-		Signups []struct {
-			Nickname string `json:"nickname"`
-		} `json:"signups"`
-	}
-	profileDecode(t, resp, &payload)
-	if resp.StatusCode != http.StatusOK || payload.Visible || payload.Count != 2 ||
-		len(payload.Signups) != 0 {
-		t.Fatalf("count-only legacy roster = %+v status=%d", payload, resp.StatusCode)
+			resp := client.get("/legacy/api/activities/" + activityNo + "/signups")
+			var payload struct {
+				Visible bool `json:"visible"`
+				Count   int  `json:"count"`
+				Signups []struct {
+					Nickname string `json:"nickname"`
+				} `json:"signups"`
+			}
+			profileDecode(t, resp, &payload)
+			if resp.StatusCode != http.StatusOK || payload.Visible != !tc.disabled || payload.Count != 2 {
+				t.Fatalf("legacy roster = %+v status=%d disabled=%v", payload, resp.StatusCode, tc.disabled)
+			}
+			if tc.disabled && len(payload.Signups) != 0 {
+				t.Fatalf("disabled roster leaked signups: %+v", payload.Signups)
+			}
+			if !tc.disabled && len(payload.Signups) != 2 {
+				t.Fatalf("enabled roster missing signups: %+v", payload.Signups)
+			}
+
+			// 详情接口与列表口径一致：隐藏时不返回 signup_users 名单。
+			resp = client.get("/legacy/api/activities/" + activityNo)
+			detailBody := readBody(t, resp)
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("detail status=%d body=%s", resp.StatusCode, detailBody)
+			}
+			var detail map[string]any
+			if err := json.Unmarshal([]byte(detailBody), &detail); err != nil {
+				t.Fatalf("decode detail: %v", err)
+			}
+			users, hasUsers := detail["signup_users"]
+			if tc.disabled {
+				if hasUsers {
+					t.Fatalf("disabled detail leaked signup_users: %v", users)
+				}
+				if strings.Contains(detailBody, "名单甲") || strings.Contains(detailBody, "名单乙") {
+					t.Fatalf("disabled detail leaked roster names: %s", detailBody)
+				}
+			} else {
+				names, _ := users.([]any)
+				if !hasUsers || len(names) != 2 {
+					t.Fatalf("enabled detail signup_users = %v (present=%v), want 2 names", users, hasUsers)
+				}
+			}
+		})
 	}
 }

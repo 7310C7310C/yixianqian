@@ -1,5 +1,5 @@
 <div key="profile_edit">
-  <div class="back-nav" @click="handleBack">
+  <div class="back-nav" role="button" tabindex="0" @click="handleBack" @keydown.enter.prevent="handleBack" @keydown.space.prevent="handleBack">
     <van-icon name="arrow-left"></van-icon> 返回
   </div>
   <div class="profile-detail">
@@ -8,13 +8,13 @@
     <div class="edit-card" style="margin-bottom:12px;" v-if="!isObserver">
       <div class="edit-photo-grid">
         <div v-for="(p, i) in (profilePhotosThumb.length ? profilePhotosThumb : profilePhotos)" :key="p" class="edit-photo-item">
-          <img :src="p" alt="">
+          <img :src="p" alt="" @error="retryImg($event, 2, ()=>{ $event.target.style.visibility='hidden' })">
           <div class="edit-photo-del" role="button" tabindex="0" :aria-label="'删除第' + (i + 1) + '张照片'" @click.stop="deletePhoto(i)" @keydown.enter.stop="deletePhoto(i)"><span class="edit-photo-del-icon">×</span></div>
           <div v-if="i===0" class="edit-photo-cover">封面</div>
-          <div v-else class="edit-photo-setcover" @click.stop="setCover(i)">设为封面</div>
+          <div v-else class="edit-photo-setcover" role="button" tabindex="0" @click.stop="setCover(i)" @keydown.enter.stop.prevent="setCover(i)" @keydown.space.stop.prevent="setCover(i)">设为封面</div>
         </div>
       </div>
-      <div v-if="profilePhotos.length < 9" class="edit-photo-add-btn" @click="pickPhoto">
+      <div v-if="profilePhotos.length < 9" class="edit-photo-add-btn" role="button" tabindex="0" @click="pickPhoto" @keydown.enter.prevent="pickPhoto" @keydown.space.prevent="pickPhoto">
         <van-icon name="plus"></van-icon>
         <span v-if="!uploadingPhoto">添加照片</span>
         <span v-else-if="uploadStage==='compress'">压缩中 {{ uploadProgress }}%</span>
@@ -22,7 +22,7 @@
         <span v-else>处理中…</span>
       </div>
       <div v-else class="edit-photo-limit">最多上传 9 张</div>
-      <div v-if="faceChecking" style="color:#969799; font-size:12px; padding:0 16px 10px; line-height:1.6;">照片检测中…</div>
+      <div v-if="faceChecking" style="color:var(--yxq-muted-ink); font-size:12px; padding:0 16px 10px; line-height:1.6;">照片检测中…</div>
       <div v-else-if="profileData.has_face === false" style="color:#ee0a24; font-size:12px; padding:0 16px 10px; line-height:1.6;">你的照片未通过审核：请上传本人清晰照片（宠物、卡通图片无法通过），否则无法使用</div>
       <input ref="photoInput" type="file" accept="image/*" style="display:none;" @change="onPhotoChange" />
       <div class="edit-photo-tip">第一张是头像，也是牵线首页的封面；点击「设为封面」可换第一张</div>
@@ -54,11 +54,11 @@
             请选择{{ f.label }}
           </div>
         </div>
-        <div v-else-if="f.type==='select'" class="edit-picker" @click="openPicker(f)">
+        <div v-else-if="f.type==='select'" class="edit-picker" role="button" tabindex="0" @click="openPicker(f)" @keydown.enter.prevent="openPicker(f)" @keydown.space.prevent="openPicker(f)">
           <span :class="f.value ? '' : 'placeholder'">{{ f.value || '请选择' }}</span>
           <van-icon name="arrow" />
         </div>
-        <div v-else-if="f.type==='multi'" class="edit-picker" @click="openMultiPicker(f)">
+        <div v-else-if="f.type==='multi'" class="edit-picker" role="button" tabindex="0" @click="openMultiPicker(f)" @keydown.enter.prevent="openMultiPicker(f)" @keydown.space.prevent="openMultiPicker(f)">
           <span :class="(f.value && f.value.length) ? '' : 'placeholder'">{{ (f.value && f.value.length) ? f.value.join('、') : '请选择（可多选）' }}</span>
           <van-icon name="arrow" />
         </div>
@@ -73,24 +73,24 @@
   <!-- 单选弹窗 -->
   <van-popup v-model:show="showSelectPopup" position="bottom" round>
     <div class="picker-header">
-      <span @click="showSelectPopup=false">取消</span>
+      <span role="button" tabindex="0" @click="showSelectPopup=false" @keydown.enter.prevent="showSelectPopup=false" @keydown.space.prevent="showSelectPopup=false">取消</span>
       <span style="font-weight:600;">{{ pickerField ? pickerField.label : '' }}</span>
-      <span style="color:#ff6b81;" @click="clearPickerField">清除</span>
+      <span style="color:var(--yxq-brand-text);" role="button" tabindex="0" @click="clearPickerField" @keydown.enter.prevent="clearPickerField" @keydown.space.prevent="clearPickerField">清除</span>
     </div>
     <div class="picker-options">
-      <div v-for="opt in (pickerField ? (pickerField.options || []) : [])" :key="opt" class="picker-option" :class="{active: pickerField && pickerField.value===opt}" @click="pickSelect(opt)">{{ opt }}</div>
+      <div v-for="opt in (pickerField ? (pickerField.options || []) : [])" :key="opt" class="picker-option" role="button" tabindex="0" :class="{active: pickerField && pickerField.value===opt}" @click="pickSelect(opt)" @keydown.enter.prevent="pickSelect(opt)" @keydown.space.prevent="pickSelect(opt)">{{ opt }}</div>
     </div>
   </van-popup>
 
   <!-- 多选弹窗 -->
   <van-popup v-model:show="showMultiPopup" position="bottom" round>
     <div class="picker-header">
-      <span @click="showMultiPopup=false">取消</span>
+      <span role="button" tabindex="0" @click="showMultiPopup=false" @keydown.enter.prevent="showMultiPopup=false" @keydown.space.prevent="showMultiPopup=false">取消</span>
       <span style="font-weight:600;">{{ pickerField ? pickerField.label : '' }}</span>
-      <span style="color:#ff6b81;" @click="showMultiPopup=false">确定</span>
+      <span style="color:var(--yxq-brand-text);" role="button" tabindex="0" @click="showMultiPopup=false" @keydown.enter.prevent="showMultiPopup=false" @keydown.space.prevent="showMultiPopup=false">确定</span>
     </div>
     <div class="multi-options">
-      <div v-for="opt in (pickerField ? (pickerField.options || []) : [])" :key="opt" class="multi-option" :class="{active: pickerField && pickerField.value && pickerField.value.includes(opt)}" @click="toggleMulti(opt)">{{ opt }}</div>
+      <div v-for="opt in (pickerField ? (pickerField.options || []) : [])" :key="opt" class="multi-option" role="button" tabindex="0" :class="{active: pickerField && pickerField.value && pickerField.value.includes(opt)}" @click="toggleMulti(opt)" @keydown.enter.prevent="toggleMulti(opt)" @keydown.space.prevent="toggleMulti(opt)">{{ opt }}</div>
     </div>
   </van-popup>
 </div>

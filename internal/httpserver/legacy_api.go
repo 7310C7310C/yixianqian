@@ -84,6 +84,13 @@ func (a *App) buildLegacyHomePayload(ctx context.Context, r *http.Request, user 
 // buildLegacyHomePayloadLimit lets the shell bootstrap embed only a few cards
 // (3) while the /legacy/api/home contract keeps its 20-card window.
 func (a *App) buildLegacyHomePayloadLimit(ctx context.Context, r *http.Request, user db.User, now time.Time, cardLimit int) (map[string]any, error) {
+	return a.buildLegacyHomePayloadLimitWithRole(ctx, r, user, now, cardLimit, a.legacyViewRole(ctx, user.ID, r))
+}
+
+// buildLegacyHomePayloadLimitWithRole takes the already-verified viewRole so
+// the cache/inflight key and the payload can never disagree about the caller's
+// observer capability.
+func (a *App) buildLegacyHomePayloadLimitWithRole(ctx context.Context, r *http.Request, user db.User, now time.Time, cardLimit int, viewRole string) (map[string]any, error) {
 	if cardLimit <= 0 {
 		cardLimit = 20
 	}
@@ -110,7 +117,6 @@ func (a *App) buildLegacyHomePayloadLimit(ctx context.Context, r *http.Request, 
 	if countersErr != nil {
 		a.logger(r).Warn("legacy home counters failed", "error", countersErr, "user_id", user.ID)
 	}
-	viewRole := a.legacyViewRole(r)
 	if !viewer.IDCardValid {
 		return map[string]any{
 			"user":              legacyUserMap(user, profile, viewer, quota, bundle.IsAdmin, bundle.ObserverEnabled, viewRole, bundle.HasFace),
@@ -191,15 +197,16 @@ func (a *App) handleLegacyHome(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if body, hit := a.readCacheHit(r, "home"); hit {
+	viewRole := a.legacyViewRole(r.Context(), user.ID, r)
+	if body, hit := a.readCacheHit(user.ID, r, "home", viewRole); hit {
 		writeCachedJSON(w, body)
 		return
 	}
 	homeEpoch := a.cacheEpoch()
 	now := a.clock.Now()
-	key := legacyInflightKey(user.ID, a.legacyViewRole(r), r.URL.RawQuery)
+	key := legacyInflightKey(user.ID, viewRole, r.URL.RawQuery)
 	value, err := a.homeInflight.Do(r.Context(), key, func() (any, error) {
-		return a.buildLegacyHomePayload(r.Context(), r, user, now)
+		return a.buildLegacyHomePayloadLimitWithRole(r.Context(), r, user, now, 20, viewRole)
 	})
 	payload, _ := value.(map[string]any)
 	switch {
@@ -208,7 +215,7 @@ func (a *App) handleLegacyHome(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		legacyServerError(a, w, r, err, "legacy home failed")
 	default:
-		a.writeReadCache(w, r, "home", payload, homeEpoch)
+		a.writeReadCache(w, r, user.ID, "home", viewRole, payload, homeEpoch)
 	}
 }
 
@@ -230,16 +237,17 @@ func (a *App) handleLegacyCards(w http.ResponseWriter, r *http.Request) {
 	if limit <= 0 {
 		limit = 50
 	}
-	if a.legacyViewRole(r) == "observer" {
+	viewRole := a.legacyViewRole(r.Context(), user.ID, r)
+	if viewRole == "observer" {
 		viewer.AccountKind = "observer"
 		viewer.AccountStatus = "observer"
 	}
-	if body, hit := a.readCacheHit(r, "cards"); hit {
+	if body, hit := a.readCacheHit(user.ID, r, "cards", viewRole); hit {
 		writeCachedJSON(w, body)
 		return
 	}
 	cardsEpoch := a.cacheEpoch()
-	key := legacyInflightKey(user.ID, a.legacyViewRole(r), r.URL.RawQuery)
+	key := legacyInflightKey(user.ID, viewRole, r.URL.RawQuery)
 	value, err := a.cardsInflight.Do(r.Context(), key, func() (any, error) {
 		return a.buildCardsPageData(r.Context(), viewer, r.URL.Query(), a.clock.Now(), limit, cardPageDeps{})
 	})
@@ -255,7 +263,7 @@ func (a *App) handleLegacyCards(w http.ResponseWriter, r *http.Request) {
 	// 缓存命中路径不会走到这里；grant TTL（15m）远大于读缓存 TTL（10s），
 	// 因此命中缓存时上一轮构建登记的 grant 仍然有效。
 	a.grantCardOwners(user.ID, page.Cards)
-	a.writeReadCache(w, r, "cards", map[string]any{
+	a.writeReadCache(w, r, user.ID, "cards", viewRole, map[string]any{
 		"cards":       a.legacyCards(r.Context(), page.Cards),
 		"total":       page.Total,
 		"cards_total": page.Total,
@@ -314,7 +322,9 @@ func (a *App) handleLegacyUserMe(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		a.logger(r).Warn("legacy user me quota failed", "error", err, "user_id", user.ID)
 	}
-	writeJSON(w, http.StatusOK, legacyUserMap(user, profile, viewer, quota, a.legacyIsAdmin(r.Context(), user.ID), a.legacyObserverEnabled(r.Context(), user.ID), a.legacyViewRole(r), a.legacyProfileHasFace(r.Context(), user.ID)))
+	observerEnabled := a.legacyObserverEnabled(r.Context(), user.ID)
+	viewRole := legacyViewRoleForRequest(r, observerEnabled)
+	writeJSON(w, http.StatusOK, legacyUserMap(user, profile, viewer, quota, a.legacyIsAdmin(r.Context(), user.ID), observerEnabled, viewRole, a.legacyProfileHasFace(r.Context(), user.ID)))
 }
 
 func (a *App) handleLegacyLikesMe(w http.ResponseWriter, r *http.Request) {
@@ -480,12 +490,16 @@ func (a *App) handleLegacyActivityDetail(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	out := legacyActivityMap(view)
-	if rows, err := a.db.ListActivitySignups(r.Context(), activity.ID); err == nil {
-		names := make([]string, 0, len(rows))
-		for _, row := range rows {
-			names = append(names, row.Nickname)
+	// 活动名单默认只显示人数（ACTIVITY_ROSTER_ENABLED 未开启时隐藏），
+	// 与 /legacy/api/activities/{id}/signups 的 count-only 口径一致。
+	if !a.cfg.ActivityRosterDisabled {
+		if rows, err := a.db.ListActivitySignups(r.Context(), activity.ID); err == nil {
+			names := make([]string, 0, len(rows))
+			for _, row := range rows {
+				names = append(names, row.Nickname)
+			}
+			out["signup_users"] = names
 		}
-		out["signup_users"] = names
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -755,6 +769,9 @@ func legacyUserMap(user db.User, profile db.Profile, viewer db.SocialViewer, quo
 }
 
 func (a *App) legacyObserverEnabled(ctx context.Context, userID int64) bool {
+	if a.db == nil || userID <= 0 {
+		return false
+	}
 	enabled, err := a.db.ObserverEnabled(ctx, userID)
 	if err != nil {
 		a.log.Warn("legacy observer flag lookup failed", "error", err, "user_id", userID)
@@ -763,11 +780,32 @@ func (a *App) legacyObserverEnabled(ctx context.Context, userID int64) bool {
 	return enabled
 }
 
-func (a *App) legacyViewRole(r *http.Request) string {
+// legacyViewRoleForRequest turns the unsigned yxq_view_role intent cookie into
+// the effective view role only when the account actually has the observer
+// identity enabled. The cookie alone can never grant observer browsing.
+func legacyViewRoleForRequest(r *http.Request, observerEnabled bool) string {
+	if !observerEnabled || r == nil {
+		return "user"
+	}
 	if c, err := r.Cookie("yxq_view_role"); err == nil && c.Value == "observer" {
 		return "observer"
 	}
 	return "user"
+}
+
+// legacyViewRole resolves the verified view role for one authenticated user.
+// DB errors fall back to the normal user view.
+func (a *App) legacyViewRole(ctx context.Context, userID int64, r *http.Request) string {
+	if r == nil || userID <= 0 {
+		return "user"
+	}
+	if c, err := r.Cookie("yxq_view_role"); err != nil || c.Value != "observer" {
+		return "user"
+	}
+	if a.db == nil {
+		return "user"
+	}
+	return legacyViewRoleForRequest(r, a.legacyObserverEnabled(ctx, userID))
 }
 
 func legacyRoles(observerEnabled, observerView bool) []string {
@@ -779,6 +817,9 @@ func legacyRoles(observerEnabled, observerView bool) []string {
 }
 
 func (a *App) legacyIsAdmin(ctx context.Context, userID int64) bool {
+	if a.db == nil || userID <= 0 {
+		return false
+	}
 	roles, err := a.db.UserAdminRoles(ctx, userID)
 	if err != nil {
 		a.log.Warn("legacy admin role lookup failed", "error", err, "user_id", userID)
@@ -997,18 +1038,13 @@ func legacyActivityFee(raw string) int {
 // 未命中则序列化、缓存并写出。错误/未授权路径不经过这里，因此不会被缓存。
 // 响应头与 writeJSON 完全一致（no-store；API 实测 Vary 为空，不额外添加），语义不变。
 func (a *App) writeReadCache(w http.ResponseWriter, r *http.Request,
-	kind string, payload any, epoch int64) {
+	userID int64, kind, viewRole string, payload any, epoch int64) {
 	cache := a.readCache
-	if cache == nil {
+	if cache == nil || userID <= 0 {
 		writeJSON(w, http.StatusOK, payload)
 		return
 	}
-	user, ok := currentUser(r)
-	if !ok {
-		writeJSON(w, http.StatusOK, payload)
-		return
-	}
-	parts := readCacheParts(user.ID, kind, a.legacyViewRole(r), r.URL.RawQuery)
+	parts := readCacheParts(userID, kind, viewRole, r.URL.RawQuery)
 	if body, hit := cache.Get(parts); hit {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
@@ -1044,17 +1080,13 @@ func (a *App) cacheEpoch() int64 {
 	return a.readCache.Epoch()
 }
 
-// readCacheHit 在构建前查共享缓存（键含 kind/用户/viewRole/query）。
-func (a *App) readCacheHit(r *http.Request, kind string) ([]byte, bool) {
+// readCacheHit 在构建前查共享缓存（键含 kind/用户/已验证 viewRole/query）。
+func (a *App) readCacheHit(userID int64, r *http.Request, kind, viewRole string) ([]byte, bool) {
 	cache := a.readCache
-	if cache == nil {
+	if cache == nil || userID <= 0 {
 		return nil, false
 	}
-	user, ok := currentUser(r)
-	if !ok {
-		return nil, false
-	}
-	return cache.Get(readCacheParts(user.ID, kind, a.legacyViewRole(r), r.URL.RawQuery))
+	return cache.Get(readCacheParts(userID, kind, viewRole, r.URL.RawQuery))
 }
 
 // writeCachedJSON 用与 writeJSON 相同的头回写缓存字节。

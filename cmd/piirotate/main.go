@@ -20,6 +20,58 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+type rotationRow struct {
+	id     int64
+	cipher []byte
+}
+
+type rotatedRow struct {
+	id     int64
+	sealed []byte
+	hash   string
+}
+
+type rotationPlan struct {
+	rows    []rotatedRow
+	already int
+}
+
+// buildRotationPlan decrypts every row before writing anything: one bad row
+// must not leave a half-rotated table. Rows already sealed and hashed with the
+// current PII key are counted and skipped instead of being rewritten on every
+// deployment.
+func buildRotationPlan(list []rotationRow, oldSecret, newSecret string) (rotationPlan, error) {
+	plan := rotationPlan{rows: make([]rotatedRow, 0, len(list))}
+	for _, r := range list {
+		plain, usedLegacy, err := pii.Open(newSecret, r.cipher)
+		if err == nil {
+			if !usedLegacy {
+				plan.already++
+				continue
+			}
+		} else {
+			// open with the old root also covers rows written by the brief
+			// 026ea40 build when PII_SECRET was empty (new enc domain, old root).
+			plain, _, err = pii.Open(oldSecret, r.cipher)
+			if err != nil {
+				return rotationPlan{}, fmt.Errorf("user %d: cannot decrypt with either key: %w", r.id, err)
+			}
+		}
+		normalized := strings.ToUpper(strings.TrimSpace(plain))
+		if len(normalized) != 18 {
+			return rotationPlan{}, fmt.Errorf("user %d: unexpected id-card length %d; resolve manually", r.id, len(normalized))
+		}
+		sealed, err := pii.Seal(newSecret, plain)
+		if err != nil {
+			return rotationPlan{}, fmt.Errorf("user %d: seal: %w", r.id, err)
+		}
+		plan.rows = append(plan.rows, rotatedRow{
+			id: r.id, sealed: sealed, hash: pii.Hash(newSecret, normalized),
+		})
+	}
+	return plan, nil
+}
+
 func main() {
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "piirotate:", err)
@@ -72,13 +124,9 @@ func run() error {
 	}
 	defer rows.Close()
 
-	type row struct {
-		id     int64
-		cipher []byte
-	}
-	var list []row
+	list := make([]rotationRow, 0)
 	for rows.Next() {
-		var r row
+		var r rotationRow
 		if err := rows.Scan(&r.id, &r.cipher); err != nil {
 			return err
 		}
@@ -88,41 +136,11 @@ func run() error {
 		return err
 	}
 
-	// Decrypt every row before writing anything: one bad row must not leave a
-	// half-rotated table.
-	type rotated struct {
-		id     int64
-		sealed []byte
-		hash   string
+	plan, err := buildRotationPlan(list, oldSecret, newSecret)
+	if err != nil {
+		return err
 	}
-	prepared := make([]rotated, 0, len(list))
-	already := 0
-	for _, r := range list {
-		plain, usedLegacy, err := pii.Open(newSecret, r.cipher)
-		if err == nil {
-			if !usedLegacy {
-				already++
-			}
-		} else {
-			// open with the old root also covers rows written by the brief
-			// 026ea40 build when PII_SECRET was empty (new enc domain, old root).
-			plain, _, err = pii.Open(oldSecret, r.cipher)
-			if err != nil {
-				return fmt.Errorf("user %d: cannot decrypt with either key: %w", r.id, err)
-			}
-		}
-		normalized := strings.ToUpper(strings.TrimSpace(plain))
-		if len(normalized) != 18 {
-			return fmt.Errorf("user %d: unexpected id-card length %d; resolve manually", r.id, len(normalized))
-		}
-		sealed, err := pii.Seal(newSecret, plain)
-		if err != nil {
-			return fmt.Errorf("user %d: seal: %w", r.id, err)
-		}
-		prepared = append(prepared, rotated{
-			id: r.id, sealed: sealed, hash: pii.Hash(newSecret, normalized),
-		})
-	}
+	prepared, already := plan.rows, plan.already
 
 	if *dryRun {
 		fmt.Fprintf(os.Stderr, "piirotate: dry-run rotate=%d already=%d (no writes)\n", len(prepared), already)

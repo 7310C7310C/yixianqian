@@ -215,21 +215,21 @@ func TestSecurityPolicyRelaxesLegacySPAOnly(t *testing.T) {
 	}
 }
 
-// 活动管理 native SPA 只在 native_admin=1 的同源 iframe 场景放宽 framing；
-// 普通 / 与 /app 仍是 frame-ancestors 'none' / X-Frame-Options: DENY。
-func TestNativeAdminAppAllowsSameOriginFraming(t *testing.T) {
+// /app?native_admin=1 不能凭 query 在中间件里放宽 framing（普通用户也能带该参数）；
+// 中间件保持严格，只有 /app handler 验证管理员后才设置 SAMEORIGIN/frame-ancestors 'self'。
+func TestNativeAdminQueryAloneDoesNotRelaxFraming(t *testing.T) {
 	native := url.Values{"native_admin": {"1"}, "p": {"group_admin"}}
-	if got := frameOptionsWithQuery("/app", native); got != "SAMEORIGIN" {
-		t.Fatalf("/app?native_admin=1 X-Frame-Options = %q, want SAMEORIGIN", got)
+	if got := frameOptionsWithQuery("/app", native); got != "DENY" {
+		t.Fatalf("/app?native_admin=1 X-Frame-Options = %q, want DENY", got)
 	}
-	if csp := securityPolicyWithQuery("/app", native); !strings.Contains(csp, "frame-ancestors 'self'") {
-		t.Fatalf("/app?native_admin=1 CSP = %q, want frame-ancestors 'self'", csp)
+	if csp := securityPolicyWithQuery("/app", native); !strings.Contains(csp, "frame-ancestors 'none'") {
+		t.Fatalf("/app?native_admin=1 CSP = %q, want frame-ancestors 'none'", csp)
 	}
 	if got := frameOptions("/app"); got != "DENY" {
 		t.Fatalf("/app X-Frame-Options = %q, want DENY", got)
 	}
-	if csp := securityPolicy("/app"); !strings.Contains(csp, "frame-ancestors 'none'") {
-		t.Fatalf("/app CSP = %q, want frame-ancestors 'none'", csp)
+	if csp := securityPolicyForPath("/app", "'self'"); !strings.Contains(csp, "frame-ancestors 'self'") {
+		t.Fatalf("native admin CSP = %q, want frame-ancestors 'self'", csp)
 	}
 	if got := frameOptions("/"); got != "DENY" {
 		t.Fatalf("/ X-Frame-Options = %q, want DENY", got)

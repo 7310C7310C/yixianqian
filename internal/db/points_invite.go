@@ -517,6 +517,9 @@ func (d *DB) settleInvite(ctx context.Context, inviteID int64, now time.Time) (s
 
 // SettleDueInvites scans finalizable invites. It is safe to call on request
 // paths and from a future job: each invite is locked and idempotent.
+//
+// 单条坏数据不再阻塞整批：按 id 游标分页推进，单条非 ErrPointsInviteDue 错误
+// 记下 firstErr 后继续处理后续行；返回 error 时已结算计数仍保留。
 func (d *DB) SettleDueInvites(ctx context.Context, limit int) (finalized, clawedBack int, err error) {
 	if limit <= 0 {
 		limit = 200
@@ -524,44 +527,7 @@ func (d *DB) SettleDueInvites(ctx context.Context, limit int) (finalized, clawed
 	if limit > 1000 {
 		limit = 1000
 	}
-	now := PointsNow()
-	rows, err := d.pool.Query(ctx,
-		`SELECT id FROM invites
-		 WHERE status = $1 AND confirm_due_at IS NOT NULL AND confirm_due_at <= $2
-		 ORDER BY id LIMIT $3`,
-		InviteStatusConfirmed, now, limit)
-	if err != nil {
-		return 0, 0, fmt.Errorf("db: list due invites: %w", err)
-	}
-	var ids []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return 0, 0, fmt.Errorf("db: scan due invite: %w", err)
-		}
-		ids = append(ids, id)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return 0, 0, fmt.Errorf("db: iterate due invites: %w", err)
-	}
-	for _, id := range ids {
-		status, _, settleErr := d.settleInvite(ctx, id, now)
-		if settleErr != nil {
-			if errors.Is(settleErr, ErrPointsInviteDue) {
-				continue
-			}
-			return finalized, clawedBack, settleErr
-		}
-		switch status {
-		case InviteStatusFinalized:
-			finalized++
-		case InviteStatusClawedBack:
-			clawedBack++
-		}
-	}
-	return finalized, clawedBack, nil
+	return d.settleDueInvites(ctx, PointsNow(), limit, 0)
 }
 
 // SettleDueInvitesForInviter is the user-scoped variant used by points pages:
@@ -574,45 +540,70 @@ func (d *DB) SettleDueInvitesForInviter(ctx context.Context, inviterID int64, li
 	if limit <= 0 || limit > 500 {
 		limit = 200
 	}
-	now := PointsNow()
-	rows, err := d.pool.Query(ctx,
-		`SELECT id FROM invites
-		 WHERE inviter_id = $1 AND status = $2 AND confirm_due_at IS NOT NULL
-		   AND confirm_due_at <= $3
-		 ORDER BY id LIMIT $4`,
-		inviterID, InviteStatusConfirmed, now, limit)
-	if err != nil {
-		return 0, 0, fmt.Errorf("db: list due invites for inviter: %w", err)
-	}
-	var ids []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return 0, 0, fmt.Errorf("db: scan due invite for inviter: %w", err)
+	return d.settleDueInvites(ctx, PointsNow(), limit, inviterID)
+}
+
+// settleDueInvites 用 id > lastID 的游标按页扫描到期末应结算邀请；inviterID>0
+// 时只看该邀请人名下。游标每页严格递增，坏行留在原状态也不会造成死循环。
+func (d *DB) settleDueInvites(ctx context.Context, now time.Time, limit int, inviterID int64) (finalized, clawedBack int, err error) {
+	var lastID int64
+	var firstErr error
+	for {
+		query := `SELECT id FROM invites
+			 WHERE status = $1 AND confirm_due_at IS NOT NULL AND confirm_due_at <= $2
+			   AND id > $3`
+		args := []any{InviteStatusConfirmed, now, lastID}
+		if inviterID > 0 {
+			query += ` AND inviter_id = $4`
+			args = append(args, inviterID)
 		}
-		ids = append(ids, id)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return 0, 0, fmt.Errorf("db: iterate due invites for inviter: %w", err)
-	}
-	for _, id := range ids {
-		status, _, settleErr := d.settleInvite(ctx, id, now)
-		if settleErr != nil {
-			if errors.Is(settleErr, ErrPointsInviteDue) {
+		query += fmt.Sprintf(` ORDER BY id LIMIT $%d`, len(args)+1)
+		args = append(args, limit)
+
+		rows, err := d.pool.Query(ctx, query, args...)
+		if err != nil {
+			return finalized, clawedBack, fmt.Errorf("db: list due invites: %w", err)
+		}
+		var ids []int64
+		for rows.Next() {
+			var id int64
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return finalized, clawedBack, fmt.Errorf("db: scan due invite: %w", err)
+			}
+			ids = append(ids, id)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return finalized, clawedBack, fmt.Errorf("db: iterate due invites: %w", err)
+		}
+		if len(ids) == 0 {
+			break
+		}
+		lastID = ids[len(ids)-1]
+		for _, id := range ids {
+			status, _, settleErr := d.settleInvite(ctx, id, now)
+			if settleErr != nil {
+				if errors.Is(settleErr, ErrPointsInviteDue) {
+					continue
+				}
+				if firstErr == nil {
+					firstErr = settleErr
+				}
 				continue
 			}
-			return finalized, clawedBack, settleErr
+			switch status {
+			case InviteStatusFinalized:
+				finalized++
+			case InviteStatusClawedBack:
+				clawedBack++
+			}
 		}
-		switch status {
-		case InviteStatusFinalized:
-			finalized++
-		case InviteStatusClawedBack:
-			clawedBack++
+		if len(ids) < limit {
+			break
 		}
 	}
-	return finalized, clawedBack, nil
+	return finalized, clawedBack, firstErr
 }
 
 // ClawBackInvitesForInvitee cancels invites still inside the confirmation

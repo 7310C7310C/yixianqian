@@ -115,7 +115,21 @@ func safePhoneEcho(raw string) string {
 
 // handleLegacyApp serves the same SPA at /app, which keeps deep links from the
 // bot working while / remains the canonical entrypoint.
+//
+// ?native_admin=1 只对管理员放宽 iframe framing：普通登录用户 303 回 /，
+// 匿名仍走 serveLegacyApp 的登录跳转；两者都保留严格 frame 头。
 func (a *App) handleLegacyApp(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("native_admin") == "1" {
+		if user, ok := currentUser(r); ok {
+			if !a.legacyIsAdmin(r.Context(), user.ID) {
+				w.Header().Set("Cache-Control", "no-store")
+				http.Redirect(w, r, "/", http.StatusSeeOther)
+				return
+			}
+			w.Header().Set("X-Frame-Options", "SAMEORIGIN")
+			w.Header().Set("Content-Security-Policy", securityPolicyForPath("/app", "'self'"))
+		}
+	}
 	a.serveLegacyApp(w, r)
 }
 

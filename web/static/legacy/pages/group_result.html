@@ -11,7 +11,7 @@
         <span v-for="r in groupResult.rounds" :key="r" class="round-tab" :class="{active: r === groupResult.round}" @click="switchGroupRound(r)">第{{r}}轮</span>
       </div>
       <div class="group-result-header" v-if="groupResult.my_group">
-        <div style="color:#969799; font-size:14px;">你的组号<template v-if="groupResult.round"> · 第{{groupResult.round}}轮分组</template></div>
+        <div style="color:var(--yxq-muted-ink); font-size:14px;">你的组号<template v-if="groupResult.round"> · 第{{groupResult.round}}轮分组</template></div>
         <div class="group-number">第{{groupResult.my_group}}组</div>
       </div>
       <van-empty v-else description="未找到你的分组信息"></van-empty>

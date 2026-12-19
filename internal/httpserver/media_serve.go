@@ -234,7 +234,8 @@ func (a *App) serveThumbVariant(w http.ResponseWriter, r *http.Request, m mediaO
 	// No variant exists (typically a source narrower than 768). Redirect to the
 	// base 512 thumb and cache the redirect, so every card view does not probe
 	// the same missing 768/1024 keys again.
-	w.Header().Set("Cache-Control", "public, max-age=86400")
+	// 受权媒体只允许浏览器私有缓存，禁止共享缓存复用 302。
+	w.Header().Set("Cache-Control", "private, max-age=86400")
 	http.Redirect(w, r, r.URL.Path+"?size=thumb", http.StatusFound)
 }
 

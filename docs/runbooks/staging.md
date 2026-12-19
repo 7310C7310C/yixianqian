@@ -3,7 +3,7 @@
 <!-- doc-meta
 owner: maintainer
 status: current
-last_verified: 2026-12-15
+last_verified: 2026-12-19
 sources:
   - deploy/**
   - .env.example
@@ -49,11 +49,11 @@ server1 的 `yxq-autodeploy.timer` 每 60 秒检查 `origin/main`：
 - 与 `/opt/yixianqian-next/deployed.sha` 相同 → 退出。
 - 不同 → 要求该范围代码提交的 CI（`lint-build`/`unit`/`integration`）与 Docs 均 success；
   `integration` 用三个独立测试库并行跑 `internal/db` 与按测试名奇偶分片的
-  `internal/httpserver`（各 `-p 1 -race`）；`lint-build` 不装 HEIC 转换器；`lint-build` 跑 `assetversion -check` → `go generate` → `static_brotli -check`（版本/`.br` 门禁）。
-  再执行 gofmt/vet → 构建 3 个 binary（server/migrate/piirotate）→ 备份 `server.prev` → 切换 → **先跑 `bin/migrate`**（`AUTO_MIGRATE=false`，失败不重启）→ 若 `PII_SECRET` 存在：备份 DB → stop → migrate → piirotate → start → 轮询 `/healthz`；轮换成功后禁止回滚旧二进制。
-- 失败不写 `deployed.sha`；切换后失败自动用 `server.prev` 回滚并重启。
-- 部署闸：代码提交必须含 `Reviewed-By: <reviewer>`；docs-only 豁免；`--force` 仅限回滚/热修。
-- 仅文档提交（`docs/`、`*.md`、`.team/`）：只推进 `deployed.sha`，不构建、不重启。
+  `internal/httpserver`（各 `-p 1 -race`）；`lint-build` 不装 HEIC 转换器；`lint-build` 跑 `assetversion -check` → `go generate` → `static_brotli -check` → `spa-check`（版本/`.br`/生成物门禁）。
+  再 gofmt/vet → 构建 server/migrate/piirotate → 备份 `server.prev` → 若 `PII_SECRET` 存在先 `piirotate.next -dry-run`：rotate=0 走 切换→migrate→restart（不停服/不备份/不轮换）；rotate>0 才 stop→pg_dump（root-only）→migrate→创建 `.pii_rotating`→piirotate→start。
+- `.pii_rotating` 仅在 stop→pg_dump→migrate 全部成功后、执行 piirotate 前创建，新二进制健康后删除（成功部署也会清陈旧标记）；此前失败自动回滚旧 binary 并重启，只有本次轮换完成、piirotate 失败/状态不明或 `.pii_rotating` 存在时拒绝回滚；永久 `.pii_rotated` 仅作信息、不阻断 post-split 回滚。
+- 失败不写 `deployed.sha`；切换后失败自动用 `server.prev` 回滚并重启（`bin/` 归 root:root 755/700，服务只读可执行；systemd 沙箱见 `deploy/systemd/`）。
+- 部署闸：代码提交必须含 `Reviewed-By: <reviewer>`；`--force` 仅限回滚/热修；docs-only（`docs/*`、`*.md`，`.team/*` 不算）也过 CI（查最近 code commit）+ Docs（当前 tip）闸门，未就绪等下一轮、失败记录退避且不推进 `deployed.sha`，不构建不重启。
 - 失败退避 15 分钟（`/opt/yixianqian-next/autodeploy.failed`）；`--force` 立即重试。
 
 ```sh
@@ -84,12 +84,13 @@ cp -f /opt/yixianqian-next/bin/server /opt/yixianqian-next/bin/server.prev
 go build -buildvcs=false -trimpath \
   -ldflags "-X github.com/7310C7310C/yixianqian/internal/platform.Version=staging-$SHA" \
   -o /opt/yixianqian-next/bin/server.next ./cmd/server
+go build -buildvcs=false -trimpath -o /opt/yixianqian-next/bin/migrate.next ./cmd/migrate
 make ops-build                  # seed/token/facebackfill/thumbwarm/regionfix/mediaorphan/marginsbackfill → bin/
 install -m 755 bin/seed bin/token bin/facebackfill bin/thumbwarm bin/regionfix bin/mediaorphan bin/marginsbackfill /opt/yixianqian-next/bin/
-chown yxq:yxq /opt/yixianqian-next/bin/*
-chmod 755 /opt/yixianqian-next/bin/*
-
+chown root:root /opt/yixianqian-next/bin/* && chmod 755 /opt/yixianqian-next/bin/*
 mv /opt/yixianqian-next/bin/server.next /opt/yixianqian-next/bin/server
+mv /opt/yixianqian-next/bin/migrate.next /opt/yixianqian-next/bin/migrate
+sudo -u yxq bash -c 'set -a; . /opt/yixianqian-next/config/staging.cli.env; set +a; /opt/yixianqian-next/bin/migrate'
 systemctl restart yixianqian-next-test
 sleep 2
 curl -sS https://next.nantou.love/healthz
@@ -97,7 +98,7 @@ curl -sS https://next.nantou.love/healthz
 
 - `-buildvcs=false`：源码归 `yxq`，root build 时避免 VCS ownership 失败。
 - `staging.env` 由 systemd `EnvironmentFile` 读取（root 600）；CLI 用 `staging.cli.env`（yxq 600）。会话默认不再显式覆盖：`SESSION_TTL` 默认 10 年、`ADMIN_SESSION_TTL=0`（关闭 8h 上限）；回滚旧 binary 时保持不设置这两行即可恢复 30d/8h 默认。
-- DB migration 由 server 启动时自动套用；migration 只增不改。
+- `AUTO_MIGRATE=false`：server 不再自动迁移；手工部署必须先跑新 `bin/migrate` 再 restart（自动部署已内置），migration 只增不改。
 - 运维 binary（seed/token/facebackfill/thumbwarm/regionfix/mediaorphan/marginsbackfill）不随自动部署构建：需要时在源码目录跑 `make ops-build`，再把对应文件 `install` 到 `/opt/yixianqian-next/bin/`；`piirotate` 仍随部署构建（PII 轮换依赖）。
 - 部署失败保留 `server.prev`；回滚见 §3。
 
@@ -121,7 +122,7 @@ systemctl restart yixianqian-next-test
 curl -sS https://next.nantou.love/healthz
 ```
 
-- migration 只增不改；**只回滚到上一版 post-0005 binary**，不要回滚 pre-0005。
+- migration 只增不改；**只回滚到 post-split binary**，不要回滚 pre-split/0005 旧版；`.pii_rotated` 不阻断回滚，`.pii_rotating` 存在或本次轮换完成才拒绝回滚。
 - 回滚 binary 不等于回滚 schema；不要删表/删列。消息中心回滚后旧 binary 不认 `cleared_at`/`message_reads`：已清空动态会重现、tabbar 徽标退回动态未读。
 
 ## 4. nginx、证书与请求体上限
@@ -156,7 +157,7 @@ nginx -t && systemctl reload nginx
 
 - allow gate 用 `geo $realip_remote_addr $yxq_next_allowed`；**不要改回直接 `allow`**（global realip 会把 `$remote_addr` 改成用户 IP，导致全 403）。
 - 请求体上限：server1 vhost 与 server2 relay 都必须 `96m`；注册理论上限 `9*10MiB+2MiB=92MiB`。
-- 证书：server2 certbot 签 `next.nantou.love`，同步 `fullchain.pem` + `privkey.pem` 到 server1 `/etc/ssl/yxq-next/`（privkey 600），reload。
+- 证书：server2 certbot 签 `next.nantou.love`；已配置 deploy hook 在续期后自动同步 `fullchain.pem` + `privkey.pem` 到 server1 `/etc/ssl/yxq-next/`（privkey 600）并 reload；排查看 `certbot certificates` 与 `/var/log/letsencrypt/`，不手抄私钥；server1 备份/监控 timer 由 Lead 安装（`systemctl list-timers 'yxq-*'` 查名称与日志）。
 - server2 的 next 专用 proxy 参数在 `deploy/nginx/snippets/relay-next-proxy.conf`；静态预压缩按 br/gzip/identity 分键缓存（回源 AE 规整，无动态 brotli），不要覆盖共用 `relay-proxy.conf`。
 - 改 nginx 后先在目标机 `nginx -t`，备份再 reload；护栏细节看 `tools/README.md`。
 
@@ -202,7 +203,7 @@ BASE_URL=https://next.nantou.love SESSION_COOKIE=<管理员> USER_SESSION_COOKIE
 ## 6. 人脸、腾讯合规与回填
 
 - 本地 YuNet 优先、Haar 回退；上传后检测、注册后补检测、`has_face` 门禁；observer 豁免 `has_face`，**不豁免身份证**。
-- staging 已安装 `/etc/cron.d/yxq-facebackfill`，每 10 分钟增量；`profile_photos.unchecked` 应为 0。
+- staging 已安装 `/etc/cron.d/yxq-facebackfill`，每 10 分钟增量；`profile_photos.unchecked` 应为 0。CLI/cron 用 `/opt/yixianqian-next/config/staging.cli.env`（yxq 600，必须含 `DATABASE_URL`/`SESSION_SECRET`/`PII_SECRET`，缺 `PII_SECRET` 会在 config 校验报错；与 staging.env 同值，不临时 export 到命令行/history）。`AUTO_MIGRATE=false` 后 `facebackfill`/`seed`/`token` 不再自行 migrate，依赖当前 schema。
 - 黑边裁切（0016）：上传/`facebackfill` 写入 `face_margin_*`；旧照片用 `marginsbackfill` 按已存人脸几何回填（无脸无几何不参与），`faces.tb/lr` 未回填前按 `[0,0]` 兜底。
 
 ```sh
@@ -234,10 +235,10 @@ runuser -u yxq -- psql -d yixianqian_staging -Atc \
 
 ```sh
 # 反例：应 exit 1，且不连接 DB/R2
-/opt/yixianqian-next/bin/facebackfill -all; echo "exit=$?"
+sudo -u yxq bash -c 'set -a; . /opt/yixianqian-next/config/staging.cli.env; set +a; /opt/yixianqian-next/bin/facebackfill -all'; echo "exit=$?"
 
 # 正例：显式带合规开关与凭证；仅短时回填，跑完立刻置回 false
-TENCENT_FACE_BACKFILL=true /opt/yixianqian-next/bin/facebackfill -all -dry-run
+sudo -u yxq bash -c 'set -a; . /opt/yixianqian-next/config/staging.cli.env; set +a; TENCENT_FACE_BACKFILL=true /opt/yixianqian-next/bin/facebackfill -all -dry-run'
 ```
 
 - 只要 `TENCENT_FACE_ENABLED`/`TENCENT_FACE_BACKFILL` 任一为 true，凭证必须齐备且 Checker 初始化成功，否则拒绝运行。
@@ -272,11 +273,11 @@ runuser -u yxq -- psql -d yixianqian_staging -Atc \
 
 ## 8. 数据迁移附录（testapp → v2）
 
-- 来源基线：users 1110、observers 4、likes 133、activities 6、signups 249、group_select 238、group_result 324、onetoone_result 2972、messages 112、reports 3、suggestions 3、praise 20。
-- staging 当前：users 1111（3 个 dual-role observer 合并）、activities 6、signups 245（4 条重复 dedupe）、profile_photos/media 1127 + 活动海报 1、points_ledger 129、observer_codes 24。
+- 对账基线/staging 现况不写死：`runuser -u yxq -- psql -d yixianqian_staging -Atc "select (select count(*) from users), (select count(*) from activities), (select count(*) from signups), (select count(*) from profile_photos), (select count(*) from media), (select count(*) from points_ledger), (select count(*) from observer_codes);"`；来源基线查原导出库/报告。
+- 导入前后用同一组 SQL 核对差异（含 observer/合并/dedupe 说明），报告归档，不把易漂移数字写进文档。
 - 手机号：staging 用 `1390000xxxx` 测试号；重复手机只保留一笔（优先 U-0006/较小 legacy ID），其余分配新测试号。生产必须用真实手机号；缺失/重复人工处理并写报告，不能自动乱配。
 - 微信：来源「微信号」写入 `users.wechat`；重复导入时已有非空值不被源值覆盖。
-- 身份证：导入只写 `id_card_last4` 与 `id_card_valid`，**不写 ciphertext/hash**；`id_card_valid=false` 保持原样，由用户在资料页补填 18 位；不 grandfather。存量 1 个有密文账号不回填哈希。
+- 身份证：导入只写 `id_card_last4` 与 `id_card_valid`，**不写 ciphertext/hash**（已有密文/哈希的存量账号先 SQL 核对清单，不回填哈希）；`id_card_valid=false` 保持原样，由用户在资料页补填 18 位；不 grandfather。
 - 照片映射：按 `<photos-dir>/<file_token>.<ext>` 递归匹配；缺失 token 报告并继续；`profile_photos` 行数 ≠ `media` 数（多行可引用同一 media），对账按 `media_id` 去重。
 - 活动海报/观察员码：`--poster-owner-legacy-id`（默认 U-0006）指定海报属主，海报文件放 `--photos-dir/<file_token>.<ext>`；`--runtime-data-dir` 读取 observer_codes 并按 code upsert；apply 缺海报 fatal。
 - 历史原图：迁移工具上传前用 Pillow 重编码（JPEG q90/PNG）、按 EXIF/eXIf 方向 auto-orient、去元数据；
@@ -312,9 +313,7 @@ python3 tools/migrate_testapp.py \
 - `TRUSTED_PROXY=127.0.0.1`；server2 设 `X-Real-IP`，server1 nginx 转传；app 目前在 LA，staging 延迟不代表最终，上线前搬 HK app server（server2 只改 upstream）。
 - 生产切换、DNS 切换、删数据、凭证/权限变更必须 PM 明确批准；v1 保持可回滚。
 - nginx access log 在 `/var/log/nginx/yxq-next.access.log`；`/metrics` 仅 `127.0.0.1` 可访问；边缘限流 `limit_req 30r/s burst=60` + `limit_conn 20`，先看 access log 再调，不要直接关。
-- `AUTO_MIGRATE=false` 后迁移由 autodeploy 在切换二进制后、restart 前执行；手工先跑
-  `systemd-run --wait --pipe -p EnvironmentFile=/opt/yixianqian-next/config/staging.env /opt/yixianqian-next/bin/migrate`。
-  维护命令（migrate/piirotate/pg_dump/psql）以 root 运行；staging DSN 的 `user=yxq` 是 Unix socket peer，autodeploy 只把该 token 改写为 `user=root`，应用 env 不变。
+- `AUTO_MIGRATE=false` 后迁移由 autodeploy 在切换二进制后、restart 前执行；手工先按 §2.2 以 yxq 加载 `staging.cli.env` 跑 `bin/migrate`（root 若用 staging.env，需把 Unix-socket DSN 的 `user=yxq` 改写为 `user=root`，不要回显 DSN）；轮换/pg_dump 仍走 autodeploy 同款 root-only 顺序。
 - 观测：`PPROF_ADDR=127.0.0.1:6060`（只允许 loopback；不设=关闭；数据含函数名/路径，只在本机抓）→ restart 后用
   `go tool pprof -top -seconds 30 http://127.0.0.1:6060/debug/pprof/profile` 抓 30s CPU，堆用
   `curl -so /tmp/h.pprof http://127.0.0.1:6060/debug/pprof/heap && go tool pprof -top /tmp/h.pprof`；
@@ -338,13 +337,13 @@ runuser -u postgres -- psql -d yxq_restore_check -Atc \
 systemctl stop yixianqian-next-test
 cp bin/server.prev bin/server && systemctl start yixianqian-next-test
 curl -fsS http://127.0.0.1:8093/healthz
-# 再切回新 binary：cp bin/server.next bin/server（部署脚本会保留 .next 时）
+# 切回新 binary 走重新部署/构建；autodeploy 成功会清理 .next，不依赖 .next 常驻
 ```
 
 - schema 只增不改；回滚 binary 不回滚 schema。迁移有 checksum，改名/改内容会被 `bin/migrate` 拒绝。
-- 身份证密钥轮换（`PII_SECRET`）：autodeploy 会 stop → pg_dump（root-only）→ migrate →
-  piirotate → start；`pii_rotation` 持久标记写入后，脚本拒绝回滚 pre-split binary。
-  手工轮换时按同一顺序，并先 `bin/piirotate -dry-run` 核对 rotated/already。轮换成功后
-  `/opt/yixianqian-next/.pii_rotated` 本地标记 + DB `pii_rotation` 双保险；DB 不可达时
-  脚本按 fail-closed 拒绝旧 binary 回滚。staging 存量行数用
-  `select count(*) from users where id_card_ciphertext is not null` 核对。
+- 身份证密钥轮换（`PII_SECRET`）：部署切换前先 `bin/piirotate -dry-run` 核对 rotate/already；
+  仅 rotate>0 才 stop → pg_dump（root-only）→ migrate → piirotate → start（rotate=0 走普通
+  migrate→restart，不停服不 dump）。轮换前写 `.pii_rotating`，新二进制健康后删除（成功部署
+  也会清陈旧标记）；拒绝回滚仅看本次轮换完成或 `.pii_rotating` 存在，`.pii_rotated` 与 DB
+  `pii_rotation` 仅作信息，不永久阻断 post-split 回滚；dry-run 失败 fail-closed 不切换。
+  staging 存量行数用 `select count(*) from users where id_card_ciphertext is not null` 核对。

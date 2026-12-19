@@ -21,8 +21,15 @@ PrivateTmp=true
 TemporaryFileSystem=/tmp:size=256M,mode=1777
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/opt/yixianqian-next/cache /opt/yixianqian-next/bin
+ReadWritePaths=/opt/yixianqian-next/cache
 MemoryMax=768M
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+LockPersonality=true
+UMask=0077
 
 [Install]
 WantedBy=multi-user.target

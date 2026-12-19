@@ -3,7 +3,7 @@
 <!-- doc-meta
 owner: maintainer
 status: current
-last_verified: 2026-12-14
+last_verified: 2026-12-19
 sources:
   - tools/spa_minify/**
   - tools/spa_precompile/**

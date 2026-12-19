@@ -55,8 +55,12 @@ func run() error {
 		return err
 	}
 	defer database.Close()
-	if err := database.Migrate(ctx, logger); err != nil {
-		return err
+	// AUTO_MIGRATE=false 时由部署流程（bin/migrate）负责迁移；运维 CLI 不得
+	// 绕过发布顺序抢先套用 schema，查询/写入失败会按实际错误返回。
+	if cfg.AutoMigrate {
+		if err := database.Migrate(ctx, logger); err != nil {
+			return err
+		}
 	}
 
 	var (

@@ -124,9 +124,12 @@ type Config struct {
 	// FaceProbeTimeout 是单张照片检测超时；失败只记录并放行上传。
 	FaceProbeCmd     string
 	FaceProbeTimeout time.Duration
+	// FaceModelPath 是本地人脸检测脚本的模型路径覆盖（FACE_MODEL_PATH，可选）。
+	FaceModelPath string
 
 	// TencentFaceEnabled 打开腾讯云「照片合规判定」（图像标签 + 静默活体）。
-	// TencentSecretID/Key 只从环境变量读；缺失时判定 fail-open。
+	// TencentSecretID/Key 只从环境变量读；任一开关 true 但缺凭证时启动拒绝，
+	// 运行期外部错误仍 fail-open。
 	// TencentFaceBackfill 只对 cmd/facebackfill 生效：默认关闭，避免历史
 	// 照片批量调用产生费用。
 	TencentFaceEnabled  bool
@@ -172,6 +175,7 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		R2Bucket:          get("R2_BUCKET", ""),
 		LogFormat:         strings.ToLower(get("LOG_FORMAT", "json")),
 		FaceProbeCmd:      get("FACE_PROBE_CMD", defaultFaceProbeCmd),
+		FaceModelPath:     get("FACE_MODEL_PATH", ""),
 	}
 
 	if cfg.DatabaseURL == "" {

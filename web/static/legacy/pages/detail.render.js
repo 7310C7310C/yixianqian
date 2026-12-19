@@ -7,7 +7,7 @@ if (typeof Vue === 'undefined') {
 }
 
 (function () {
-const { resolveComponent: _resolveComponent, createVNode: _createVNode, createTextVNode: _createTextVNode, createElementVNode: _createElementVNode, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, toDisplayString: _toDisplayString, Fragment: _Fragment, renderList: _renderList, normalizeClass: _normalizeClass, withCtx: _withCtx } = Vue;
+const { resolveComponent: _resolveComponent, createVNode: _createVNode, createTextVNode: _createTextVNode, createElementVNode: _createElementVNode, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, toDisplayString: _toDisplayString, Fragment: _Fragment, withModifiers: _withModifiers, withKeys: _withKeys, renderList: _renderList, normalizeClass: _normalizeClass, withCtx: _withCtx } = Vue;
 const _hoisted_1 = { key: "user_detail" }
 const _hoisted_2 = {
   key: 0,
@@ -41,7 +41,7 @@ const _hoisted_17 = {
   style: {"padding":"20px 12px"}
 }
 const _hoisted_18 = ["disabled"]
-const _hoisted_19 = { style: {"text-align":"center","margin-top":"8px","color":"#969799","font-size":"12px"} }
+const _hoisted_19 = { style: {"text-align":"center","margin-top":"8px","color":"var(--yxq-muted-ink)","font-size":"12px"} }
 const _hoisted_20 = {
   key: 1,
   style: {"text-align":"center","padding":"40px"}
@@ -64,18 +64,26 @@ function render(_ctx, _cache) {
       ? (_openBlock(), _createElementBlock("div", _hoisted_2, [
           _createElementVNode("div", {
             class: "ud-photo",
-            onClick: _cache[1] || (_cache[1] = $event => (_ctx.openPhotoViewerForUser(_ctx.userDetail)))
+            role: "button",
+            tabindex: "0",
+            "aria-label": "查看大图",
+            onClick: _cache[2] || (_cache[2] = $event => (_ctx.openPhotoViewerForUser(_ctx.userDetail))),
+            onKeydown: [
+              _cache[3] || (_cache[3] = _withKeys(_withModifiers($event => (_ctx.openPhotoViewerForUser(_ctx.userDetail)), ["prevent"]), ["enter"])),
+              _cache[4] || (_cache[4] = _withKeys(_withModifiers($event => (_ctx.openPhotoViewerForUser(_ctx.userDetail)), ["prevent"]), ["space"]))
+            ]
           }, [
             (_ctx.userDetail.photos && _ctx.userDetail.photos.length)
               ? (_openBlock(), _createElementBlock("img", {
                   key: 0,
                   src: (_ctx.userDetail.photos_thumb && _ctx.userDetail.photos_thumb[0]) || _ctx.userDetail.photos[0],
-                  alt: ""
-                }, null, 8 /* PROPS */, _hoisted_3))
+                  alt: "",
+                  onError: _cache[1] || (_cache[1] = $event => {_ctx.retryImg($event, 2, ()=>{ _ctx.userDetail.photos=[]; _ctx.userDetail.photos_thumb=[]; })})
+                }, null, 40 /* PROPS, NEED_HYDRATION */, _hoisted_3))
               : (_openBlock(), _createElementBlock(_Fragment, { key: 1 }, [
                   _createTextVNode(_toDisplayString(_ctx.userDetail.gender==='男性' ? '👨' : '👩'), 1 /* TEXT */)
                 ], 64 /* STABLE_FRAGMENT */))
-          ]),
+          ], 32 /* NEED_HYDRATION */),
           _createElementVNode("div", _hoisted_4, [
             _createTextVNode(_toDisplayString(_ctx.userDetail.nickname) + " ", 1 /* TEXT */),
             _createElementVNode("span", _hoisted_5, _toDisplayString(_ctx.userDetail.gender==='男性' ? '♂' : '♀'), 1 /* TEXT */)
@@ -121,7 +129,7 @@ function render(_ctx, _cache) {
                 _createVNode(_component_van_button, {
                   color: "#ff6b81",
                   block: "",
-                  onClick: _cache[2] || (_cache[2] = $event => (_ctx.openLikeDialogForUser(_ctx.userDetail)))
+                  onClick: _cache[5] || (_cache[5] = $event => (_ctx.openLikeDialogForUser(_ctx.userDetail)))
                 }, {
                   default: _withCtx(() => [
                     _createTextVNode("💕 喜欢TA")
@@ -134,7 +142,7 @@ function render(_ctx, _cache) {
                   _createElementVNode("button", {
                     class: _normalizeClass(["praise-btn", {praised: !!_ctx.userDetail.praised}]),
                     style: {"margin":"0 auto"},
-                    onClick: _cache[3] || (_cache[3] = $event => (_ctx.togglePraise(_ctx.userDetail))),
+                    onClick: _cache[6] || (_cache[6] = $event => (_ctx.togglePraise(_ctx.userDetail))),
                     disabled: _ctx.actionLoading || _ctx.praiseBusy
                   }, [
                     _createVNode(_component_van_icon, { name: "good-job" })
@@ -250,7 +258,7 @@ const _hoisted_44 = {
   key: 0,
   style: {"margin-bottom":"6px"}
 }
-const _hoisted_45 = /*#__PURE__*/_createElementVNode("span", { style: {"background":"#ffb020","color":"#fff","font-size":"11px","padding":"3px 9px","border-radius":"999px"} }, "推荐", -1 /* HOISTED */)
+const _hoisted_45 = /*#__PURE__*/_createElementVNode("span", { style: {"background":"#ffb020","color":"#3a2a00","font-size":"11px","padding":"3px 9px","border-radius":"999px"} }, "推荐", -1 /* HOISTED */)
 const _hoisted_46 = [
   _hoisted_45
 ]
@@ -260,87 +268,93 @@ const _hoisted_49 = {
   key: 1,
   class: "card-subtitle"
 }
-const _hoisted_50 = { class: "card-tabs" }
-const _hoisted_51 = {
+const _hoisted_50 = {
+  class: "card-tabs",
+  role: "tablist",
+  "aria-label": "卡片内容"
+}
+const _hoisted_51 = ["aria-selected"]
+const _hoisted_52 = ["aria-selected"]
+const _hoisted_53 = {
   key: 0,
   class: "msg-count-badge"
 }
-const _hoisted_52 = { class: "card-info" }
-const _hoisted_53 = { key: "profile" }
-const _hoisted_54 = { class: "profile-section-title" }
-const _hoisted_55 = { class: "ps-icon" }
-const _hoisted_56 = { class: "info-grid" }
-const _hoisted_57 = { class: "df-label" }
-const _hoisted_58 = { class: "df-value" }
-const _hoisted_59 = {
+const _hoisted_54 = { class: "card-info" }
+const _hoisted_55 = { key: "profile" }
+const _hoisted_56 = { class: "profile-section-title" }
+const _hoisted_57 = { class: "ps-icon" }
+const _hoisted_58 = { class: "info-grid" }
+const _hoisted_59 = { class: "df-label" }
+const _hoisted_60 = { class: "df-value" }
+const _hoisted_61 = {
   key: "messages",
   class: "message-panel"
 }
-const _hoisted_60 = {
+const _hoisted_62 = {
   key: 0,
   class: "msg-tip",
   "aria-label": "正在加载"
 }
-const _hoisted_61 = {
+const _hoisted_63 = {
   key: 1,
   class: "msg-tip"
 }
-const _hoisted_62 = {
+const _hoisted_64 = {
   key: 2,
   class: "msg-list"
 }
-const _hoisted_63 = ["onClick"]
-const _hoisted_64 = { class: "msg-head" }
 const _hoisted_65 = ["onClick"]
-const _hoisted_66 = ["src"]
-const _hoisted_67 = {
+const _hoisted_66 = { class: "msg-head" }
+const _hoisted_67 = ["onClick"]
+const _hoisted_68 = ["src", "onError"]
+const _hoisted_69 = {
   key: 1,
   class: "msg-avatar-sm-fallback"
 }
-const _hoisted_68 = { class: "msg-author" }
-const _hoisted_69 = /*#__PURE__*/_createElementVNode("span", { style: {"flex":"1"} }, null, -1 /* HOISTED */)
-const _hoisted_70 = ["onClick"]
-const _hoisted_71 = ["onClick"]
-const _hoisted_72 = { class: "msg-content" }
-const _hoisted_73 = { class: "msg-foot" }
-const _hoisted_74 = { class: "msg-time" }
-const _hoisted_75 = ["onClick"]
-const _hoisted_76 = ["onClick"]
-const _hoisted_77 = { class: "msg-head" }
+const _hoisted_70 = { class: "msg-author" }
+const _hoisted_71 = /*#__PURE__*/_createElementVNode("span", { style: {"flex":"1"} }, null, -1 /* HOISTED */)
+const _hoisted_72 = ["onClick"]
+const _hoisted_73 = ["onClick"]
+const _hoisted_74 = { class: "msg-content" }
+const _hoisted_75 = { class: "msg-foot" }
+const _hoisted_76 = { class: "msg-time" }
+const _hoisted_77 = ["onClick"]
 const _hoisted_78 = ["onClick"]
-const _hoisted_79 = ["src"]
-const _hoisted_80 = {
+const _hoisted_79 = { class: "msg-head" }
+const _hoisted_80 = ["onClick"]
+const _hoisted_81 = ["src", "onError"]
+const _hoisted_82 = {
   key: 1,
   class: "msg-avatar-sm-fallback"
 }
-const _hoisted_81 = { class: "msg-author" }
-const _hoisted_82 = /*#__PURE__*/_createElementVNode("span", { style: {"flex":"1"} }, null, -1 /* HOISTED */)
-const _hoisted_83 = ["onClick"]
-const _hoisted_84 = ["onClick"]
-const _hoisted_85 = { class: "msg-content" }
-const _hoisted_86 = {
+const _hoisted_83 = { class: "msg-author" }
+const _hoisted_84 = /*#__PURE__*/_createElementVNode("span", { style: {"flex":"1"} }, null, -1 /* HOISTED */)
+const _hoisted_85 = ["onClick"]
+const _hoisted_86 = ["onClick"]
+const _hoisted_87 = { class: "msg-content" }
+const _hoisted_88 = {
   key: 0,
   class: "msg-reply-tag"
 }
-const _hoisted_87 = { class: "msg-reply-target" }
-const _hoisted_88 = { key: 0 }
-const _hoisted_89 = { class: "msg-foot" }
-const _hoisted_90 = { class: "msg-time" }
-const _hoisted_91 = ["onClick"]
-const _hoisted_92 = {
+const _hoisted_89 = { class: "msg-reply-target" }
+const _hoisted_90 = { key: 0 }
+const _hoisted_91 = { class: "msg-foot" }
+const _hoisted_92 = { class: "msg-time" }
+const _hoisted_93 = ["onClick"]
+const _hoisted_94 = {
   key: 3,
   class: "msg-reply-bar"
 }
-const _hoisted_93 = { class: "msg-input-bar" }
-const _hoisted_94 = ["placeholder"]
-const _hoisted_95 = ["disabled"]
-const _hoisted_96 = {
+const _hoisted_95 = { class: "msg-input-bar" }
+const _hoisted_96 = ["placeholder"]
+const _hoisted_97 = ["disabled"]
+const _hoisted_98 = {
   key: 0,
   class: "card-actions"
 }
-const _hoisted_97 = ["disabled"]
-const _hoisted_98 = ["disabled"]
-const _hoisted_99 = {
+const _hoisted_99 = ["disabled"]
+const _hoisted_100 = ["disabled"]
+const _hoisted_101 = {
   key: 1,
   class: "ov-sheet-loading"
 }
@@ -392,12 +406,12 @@ function render(_ctx, _cache) {
     ]),
     _createElementVNode("div", {
       class: "cards-overview-scroll",
-      onScrollPassive: _cache[12] || (_cache[12] = (...args) => (_ctx.onOverviewScroll && _ctx.onOverviewScroll(...args))),
-      onWheelPassive: _cache[13] || (_cache[13] = (...args) => (_ctx.cancelOvGridScroll && _ctx.cancelOvGridScroll(...args))),
-      onTouchstart: _cache[14] || (_cache[14] = (...args) => (_ctx.onOverviewPullStart && _ctx.onOverviewPullStart(...args))),
-      onTouchmove: _cache[15] || (_cache[15] = (...args) => (_ctx.onOverviewPullMove && _ctx.onOverviewPullMove(...args))),
-      onTouchend: _cache[16] || (_cache[16] = (...args) => (_ctx.onOverviewPullEnd && _ctx.onOverviewPullEnd(...args))),
-      onTouchcancel: _cache[17] || (_cache[17] = (...args) => (_ctx.onOverviewPullCancel && _ctx.onOverviewPullCancel(...args)))
+      onScrollPassive: _cache[13] || (_cache[13] = (...args) => (_ctx.onOverviewScroll && _ctx.onOverviewScroll(...args))),
+      onWheelPassive: _cache[14] || (_cache[14] = (...args) => (_ctx.cancelOvGridScroll && _ctx.cancelOvGridScroll(...args))),
+      onTouchstart: _cache[15] || (_cache[15] = (...args) => (_ctx.onOverviewPullStart && _ctx.onOverviewPullStart(...args))),
+      onTouchmove: _cache[16] || (_cache[16] = (...args) => (_ctx.onOverviewPullMove && _ctx.onOverviewPullMove(...args))),
+      onTouchend: _cache[17] || (_cache[17] = (...args) => (_ctx.onOverviewPullEnd && _ctx.onOverviewPullEnd(...args))),
+      onTouchcancel: _cache[18] || (_cache[18] = (...args) => (_ctx.onOverviewPullCancel && _ctx.onOverviewPullCancel(...args)))
     }, [
       (_ctx.overviewError && !_ctx.overviewItems.length)
         ? (_openBlock(), _createElementBlock("div", _hoisted_7, [
@@ -443,15 +457,18 @@ function render(_ctx, _cache) {
                           tabindex: "0",
                           "aria-label": '查看' + it.nickname + '的资料',
                           onClick: $event => (_ctx.onOverviewTileClick(it)),
-                          onKeydown: _withKeys(_withModifiers($event => (_ctx.onOverviewTileClick(it)), ["prevent"]), ["enter"]),
-                          onTouchstart: _cache[5] || (_cache[5] = (...args) => (_ctx.ovGestureStart && _ctx.ovGestureStart(...args))),
-                          onTouchmove: _cache[6] || (_cache[6] = (...args) => (_ctx.ovGestureMove && _ctx.ovGestureMove(...args))),
+                          onKeydown: [
+                            _withKeys(_withModifiers($event => (_ctx.onOverviewTileClick(it)), ["prevent"]), ["enter"]),
+                            _withKeys(_withModifiers($event => (_ctx.onOverviewTileClick(it)), ["prevent"]), ["space"])
+                          ],
+                          onTouchstart: _cache[6] || (_cache[6] = (...args) => (_ctx.ovGestureStart && _ctx.ovGestureStart(...args))),
+                          onTouchmove: _cache[7] || (_cache[7] = (...args) => (_ctx.ovGestureMove && _ctx.ovGestureMove(...args))),
                           onTouchend: $event => (_ctx.ovGestureEnd($event, it)),
-                          onTouchcancel: _cache[7] || (_cache[7] = (...args) => (_ctx.ovGestureCancel && _ctx.ovGestureCancel(...args))),
-                          onMousedown: _cache[8] || (_cache[8] = (...args) => (_ctx.ovGestureStart && _ctx.ovGestureStart(...args))),
-                          onMousemove: _cache[9] || (_cache[9] = (...args) => (_ctx.ovGestureMove && _ctx.ovGestureMove(...args))),
+                          onTouchcancel: _cache[8] || (_cache[8] = (...args) => (_ctx.ovGestureCancel && _ctx.ovGestureCancel(...args))),
+                          onMousedown: _cache[9] || (_cache[9] = (...args) => (_ctx.ovGestureStart && _ctx.ovGestureStart(...args))),
+                          onMousemove: _cache[10] || (_cache[10] = (...args) => (_ctx.ovGestureMove && _ctx.ovGestureMove(...args))),
                           onMouseup: $event => (_ctx.ovGestureEnd($event, it)),
-                          onMouseleave: _cache[10] || (_cache[10] = (...args) => (_ctx.ovGestureCancel && _ctx.ovGestureCancel(...args)))
+                          onMouseleave: _cache[11] || (_cache[11] = (...args) => (_ctx.ovGestureCancel && _ctx.ovGestureCancel(...args)))
                         }, [
                           _createElementVNode("div", {
                             class: "ov-photo-track",
@@ -470,8 +487,9 @@ function render(_ctx, _cache) {
                                       alt: "",
                                       loading: (i < 4 && pi === 0) ? 'eager' : 'lazy',
                                       decoding: "async",
-                                      fetchpriority: (i < 2 && pi === 0) ? 'high' : 'auto'
-                                    }, null, 8 /* PROPS */, _hoisted_19))
+                                      fetchpriority: (i < 2 && pi === 0) ? 'high' : 'auto',
+                                      onError: _cache[5] || (_cache[5] = $event => (_ctx.retryImg($event, 2, ()=>{ $event.target.style.visibility='hidden' })))
+                                    }, null, 40 /* PROPS, NEED_HYDRATION */, _hoisted_19))
                                   : _createCommentVNode("v-if", true)
                               ]))
                             }), 128 /* KEYED_FRAGMENT */))
@@ -520,7 +538,7 @@ function render(_ctx, _cache) {
                               _createElementVNode("button", {
                                 type: "button",
                                 class: "ov-foot-retry",
-                                onClick: _cache[11] || (_cache[11] = (...args) => (_ctx.retryOverviewMore && _ctx.retryOverviewMore(...args)))
+                                onClick: _cache[12] || (_cache[12] = (...args) => (_ctx.retryOverviewMore && _ctx.retryOverviewMore(...args)))
                               }, "重试")
                             ]))
                           : (_ctx.overviewHasMore)
@@ -532,7 +550,7 @@ function render(_ctx, _cache) {
     ], 32 /* NEED_HYDRATION */),
     _createVNode(_component_van_popup, {
       show: _ctx.showOverviewCard,
-      "onUpdate:show": _cache[52] || (_cache[52] = $event => ((_ctx.showOverviewCard) = $event)),
+      "onUpdate:show": _cache[58] || (_cache[58] = $event => ((_ctx.showOverviewCard) = $event)),
       position: "bottom",
       "overlay-class": "ov-sheet-overlay",
       "close-on-click-overlay": false,
@@ -544,33 +562,33 @@ function render(_ctx, _cache) {
       default: _withCtx(() => [
         _createElementVNode("div", {
           class: "ov-sheet-backdrop",
-          onClick: _cache[51] || (_cache[51] = _withModifiers((...args) => (_ctx.closeOverviewCard && _ctx.closeOverviewCard(...args)), ["self"]))
+          onClick: _cache[57] || (_cache[57] = _withModifiers((...args) => (_ctx.closeOverviewCard && _ctx.closeOverviewCard(...args)), ["self"]))
         }, [
           _createElementVNode("div", {
             class: "ov-card-stage",
-            onClick: _cache[50] || (_cache[50] = _withModifiers((...args) => (_ctx.closeOverviewCard && _ctx.closeOverviewCard(...args)), ["self"]))
+            onClick: _cache[56] || (_cache[56] = _withModifiers((...args) => (_ctx.closeOverviewCard && _ctx.closeOverviewCard(...args)), ["self"]))
           }, [
             (_ctx.overviewSheet)
               ? (_openBlock(), _createElementBlock("div", _hoisted_36, [
                   _createElementVNode("div", {
                     class: _normalizeClass(["swipe-card ov-card", _ctx.ovCardSlide === 'left' ? 'slide-in-left' : (_ctx.ovCardSlide === 'right' ? 'slide-in-right' : '')]),
                     style: _normalizeStyle(_ctx.ovCardDragStyle()),
-                    onTouchstart: _cache[45] || (_cache[45] = (...args) => (_ctx.ovCardDragStart && _ctx.ovCardDragStart(...args))),
-                    onTouchmove: _cache[46] || (_cache[46] = (...args) => (_ctx.ovCardDragMove && _ctx.ovCardDragMove(...args))),
-                    onTouchend: _cache[47] || (_cache[47] = (...args) => (_ctx.ovCardDragEnd && _ctx.ovCardDragEnd(...args))),
-                    onTouchcancel: _cache[48] || (_cache[48] = (...args) => (_ctx.ovCardDragCancel && _ctx.ovCardDragCancel(...args)))
+                    onTouchstart: _cache[51] || (_cache[51] = (...args) => (_ctx.ovCardDragStart && _ctx.ovCardDragStart(...args))),
+                    onTouchmove: _cache[52] || (_cache[52] = (...args) => (_ctx.ovCardDragMove && _ctx.ovCardDragMove(...args))),
+                    onTouchend: _cache[53] || (_cache[53] = (...args) => (_ctx.ovCardDragEnd && _ctx.ovCardDragEnd(...args))),
+                    onTouchcancel: _cache[54] || (_cache[54] = (...args) => (_ctx.ovCardDragCancel && _ctx.ovCardDragCancel(...args)))
                   }, [
                     _createElementVNode("div", {
                       class: "card-photo-wrap",
-                      onTouchstart: _cache[18] || (_cache[18] = (...args) => (_ctx.ovPhotoStart && _ctx.ovPhotoStart(...args))),
-                      onTouchmove: _cache[19] || (_cache[19] = (...args) => (_ctx.ovPhotoMove && _ctx.ovPhotoMove(...args))),
-                      onTouchend: _cache[20] || (_cache[20] = (...args) => (_ctx.ovPhotoEnd && _ctx.ovPhotoEnd(...args))),
-                      onTouchcancel: _cache[21] || (_cache[21] = (...args) => (_ctx.ovPhotoCancel && _ctx.ovPhotoCancel(...args))),
-                      onMousedown: _cache[22] || (_cache[22] = (...args) => (_ctx.ovPhotoStart && _ctx.ovPhotoStart(...args))),
-                      onMousemove: _cache[23] || (_cache[23] = (...args) => (_ctx.ovPhotoMove && _ctx.ovPhotoMove(...args))),
-                      onMouseup: _cache[24] || (_cache[24] = (...args) => (_ctx.ovPhotoEnd && _ctx.ovPhotoEnd(...args))),
-                      onMouseleave: _cache[25] || (_cache[25] = (...args) => (_ctx.ovPhotoCancel && _ctx.ovPhotoCancel(...args))),
-                      onClick: _cache[26] || (_cache[26] = (...args) => (_ctx.ovPhotoClick && _ctx.ovPhotoClick(...args)))
+                      onTouchstart: _cache[20] || (_cache[20] = (...args) => (_ctx.ovPhotoStart && _ctx.ovPhotoStart(...args))),
+                      onTouchmove: _cache[21] || (_cache[21] = (...args) => (_ctx.ovPhotoMove && _ctx.ovPhotoMove(...args))),
+                      onTouchend: _cache[22] || (_cache[22] = (...args) => (_ctx.ovPhotoEnd && _ctx.ovPhotoEnd(...args))),
+                      onTouchcancel: _cache[23] || (_cache[23] = (...args) => (_ctx.ovPhotoCancel && _ctx.ovPhotoCancel(...args))),
+                      onMousedown: _cache[24] || (_cache[24] = (...args) => (_ctx.ovPhotoStart && _ctx.ovPhotoStart(...args))),
+                      onMousemove: _cache[25] || (_cache[25] = (...args) => (_ctx.ovPhotoMove && _ctx.ovPhotoMove(...args))),
+                      onMouseup: _cache[26] || (_cache[26] = (...args) => (_ctx.ovPhotoEnd && _ctx.ovPhotoEnd(...args))),
+                      onMouseleave: _cache[27] || (_cache[27] = (...args) => (_ctx.ovPhotoCancel && _ctx.ovPhotoCancel(...args))),
+                      onClick: _cache[28] || (_cache[28] = (...args) => (_ctx.ovPhotoClick && _ctx.ovPhotoClick(...args)))
                     }, [
                       (_ctx.overviewSheetLoading && !_ctx.ovPhotos().length)
                         ? (_openBlock(), _createElementBlock("div", _hoisted_37))
@@ -594,7 +612,8 @@ function render(_ctx, _cache) {
                                   loading: (i === _ctx.ovPhotoIndex || i === _ctx.ovPhotoIndex + 1) ? 'eager' : 'lazy',
                                   decoding: "async",
                                   style: _normalizeStyle(_ctx.ovPhotoPosition(i) ? { objectPosition: _ctx.ovPhotoPosition(i) } : null),
-                                  onLoad: $event => (_ctx.ovRecalcPhotoPosition($event, i))
+                                  onLoad: $event => (_ctx.ovRecalcPhotoPosition($event, i)),
+                                  onError: _cache[19] || (_cache[19] = $event => (_ctx.retryImg($event, 2, ()=>{ $event.target.style.visibility='hidden' })))
                                 }, null, 44 /* STYLE, PROPS, NEED_HYDRATION */, _hoisted_38)
                               ]))
                             }), 128 /* KEYED_FRAGMENT */))
@@ -629,54 +648,68 @@ function render(_ctx, _cache) {
                     ], 32 /* NEED_HYDRATION */),
                     _createElementVNode("div", {
                       class: "card-main",
-                      onTouchstart: _cache[36] || (_cache[36] = (...args) => (_ctx.ovCardMainStart && _ctx.ovCardMainStart(...args))),
-                      onTouchend: _cache[37] || (_cache[37] = (...args) => (_ctx.ovCardMainEnd && _ctx.ovCardMainEnd(...args))),
-                      onTouchcancel: _cache[38] || (_cache[38] = (...args) => (_ctx.ovCardMainCancel && _ctx.ovCardMainCancel(...args))),
-                      onMousedown: _cache[39] || (_cache[39] = (...args) => (_ctx.ovCardMainStart && _ctx.ovCardMainStart(...args))),
-                      onMouseup: _cache[40] || (_cache[40] = (...args) => (_ctx.ovCardMainEnd && _ctx.ovCardMainEnd(...args))),
-                      onMouseleave: _cache[41] || (_cache[41] = (...args) => (_ctx.ovCardMainCancel && _ctx.ovCardMainCancel(...args)))
+                      onTouchstart: _cache[42] || (_cache[42] = (...args) => (_ctx.ovCardMainStart && _ctx.ovCardMainStart(...args))),
+                      onTouchend: _cache[43] || (_cache[43] = (...args) => (_ctx.ovCardMainEnd && _ctx.ovCardMainEnd(...args))),
+                      onTouchcancel: _cache[44] || (_cache[44] = (...args) => (_ctx.ovCardMainCancel && _ctx.ovCardMainCancel(...args))),
+                      onMousedown: _cache[45] || (_cache[45] = (...args) => (_ctx.ovCardMainStart && _ctx.ovCardMainStart(...args))),
+                      onMouseup: _cache[46] || (_cache[46] = (...args) => (_ctx.ovCardMainEnd && _ctx.ovCardMainEnd(...args))),
+                      onMouseleave: _cache[47] || (_cache[47] = (...args) => (_ctx.ovCardMainCancel && _ctx.ovCardMainCancel(...args)))
                     }, [
                       _createElementVNode("div", _hoisted_50, [
                         _createElementVNode("div", {
                           class: _normalizeClass(["card-tab", { active: _ctx.ovCardTab === 'profile' }]),
-                          onClick: _cache[27] || (_cache[27] = $event => (_ctx.ovSwitchTab('profile')))
-                        }, "资料", 2 /* CLASS */),
+                          role: "tab",
+                          tabindex: "0",
+                          "aria-selected": _ctx.ovCardTab === 'profile' ? 'true' : 'false',
+                          onClick: _cache[29] || (_cache[29] = $event => (_ctx.ovSwitchTab('profile'))),
+                          onKeydown: [
+                            _cache[30] || (_cache[30] = _withKeys(_withModifiers($event => (_ctx.ovSwitchTab('profile')), ["prevent"]), ["enter"])),
+                            _cache[31] || (_cache[31] = _withKeys(_withModifiers($event => (_ctx.ovSwitchTab('profile')), ["prevent"]), ["space"]))
+                          ]
+                        }, "资料", 42 /* CLASS, PROPS, NEED_HYDRATION */, _hoisted_51),
                         _createElementVNode("div", {
                           class: _normalizeClass(["card-tab", { active: _ctx.ovCardTab === 'messages' }]),
-                          onClick: _cache[28] || (_cache[28] = $event => (_ctx.ovSwitchTab('messages')))
+                          role: "tab",
+                          tabindex: "0",
+                          "aria-selected": _ctx.ovCardTab === 'messages' ? 'true' : 'false',
+                          onClick: _cache[32] || (_cache[32] = $event => (_ctx.ovSwitchTab('messages'))),
+                          onKeydown: [
+                            _cache[33] || (_cache[33] = _withKeys(_withModifiers($event => (_ctx.ovSwitchTab('messages')), ["prevent"]), ["enter"])),
+                            _cache[34] || (_cache[34] = _withKeys(_withModifiers($event => (_ctx.ovSwitchTab('messages')), ["prevent"]), ["space"]))
+                          ]
                         }, [
                           _createTextVNode("留言"),
                           (_ctx.ovMsgCount > 0)
-                            ? (_openBlock(), _createElementBlock("span", _hoisted_51, _toDisplayString(_ctx.ovMsgCount), 1 /* TEXT */))
+                            ? (_openBlock(), _createElementBlock("span", _hoisted_53, _toDisplayString(_ctx.ovMsgCount), 1 /* TEXT */))
                             : _createCommentVNode("v-if", true)
-                        ], 2 /* CLASS */)
+                        ], 42 /* CLASS, PROPS, NEED_HYDRATION */, _hoisted_52)
                       ]),
-                      _createElementVNode("div", _hoisted_52, [
+                      _createElementVNode("div", _hoisted_54, [
                         _createVNode(_Transition, {
                           name: _ctx.ovCardTabDir === 'left' ? 'card-tab-left' : 'card-tab-right',
                           mode: "out-in"
                         }, {
                           default: _withCtx(() => [
                             (_ctx.ovCardTab === 'profile')
-                              ? (_openBlock(), _createElementBlock("div", _hoisted_53, [
+                              ? (_openBlock(), _createElementBlock("div", _hoisted_55, [
                                   (_ctx.overviewSheet.display_fields && _ctx.overviewSheet.display_fields.sections)
                                     ? (_openBlock(true), _createElementBlock(_Fragment, { key: 0 }, _renderList(_ctx.overviewSheet.display_fields.sections, (sec, si) => {
                                         return (_openBlock(), _createElementBlock("div", {
                                           class: "card-section",
                                           key: si
                                         }, [
-                                          _createElementVNode("div", _hoisted_54, [
-                                            _createElementVNode("span", _hoisted_55, _toDisplayString(sec.icon), 1 /* TEXT */),
+                                          _createElementVNode("div", _hoisted_56, [
+                                            _createElementVNode("span", _hoisted_57, _toDisplayString(sec.icon), 1 /* TEXT */),
                                             _createTextVNode(_toDisplayString(sec.title), 1 /* TEXT */)
                                           ]),
-                                          _createElementVNode("div", _hoisted_56, [
+                                          _createElementVNode("div", _hoisted_58, [
                                             (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(sec.fields, (f) => {
                                               return (_openBlock(), _createElementBlock("div", {
                                                 class: _normalizeClass(["info-grid-item", { full: f.label === '我是怎样的人' || f.label === '理想中的TA' }]),
                                                 key: f.label
                                               }, [
-                                                _createElementVNode("span", _hoisted_57, _toDisplayString(f.label) + "：", 1 /* TEXT */),
-                                                _createElementVNode("span", _hoisted_58, _toDisplayString(f.value), 1 /* TEXT */)
+                                                _createElementVNode("span", _hoisted_59, _toDisplayString(f.label) + "：", 1 /* TEXT */),
+                                                _createElementVNode("span", _hoisted_60, _toDisplayString(f.value), 1 /* TEXT */)
                                               ], 2 /* CLASS */))
                                             }), 128 /* KEYED_FRAGMENT */))
                                           ])
@@ -684,12 +717,12 @@ function render(_ctx, _cache) {
                                       }), 128 /* KEYED_FRAGMENT */))
                                     : _createCommentVNode("v-if", true)
                                 ]))
-                              : (_openBlock(), _createElementBlock("div", _hoisted_59, [
+                              : (_openBlock(), _createElementBlock("div", _hoisted_61, [
                                   (_ctx.ovMsgLoading)
-                                    ? (_openBlock(), _createElementBlock("div", _hoisted_60))
+                                    ? (_openBlock(), _createElementBlock("div", _hoisted_62))
                                     : (!_ctx.ovThreaded.length)
-                                      ? (_openBlock(), _createElementBlock("div", _hoisted_61, "还没有留言，快来抢沙发～"))
-                                      : (_openBlock(), _createElementBlock("div", _hoisted_62, [
+                                      ? (_openBlock(), _createElementBlock("div", _hoisted_63, "还没有留言，快来抢沙发～"))
+                                      : (_openBlock(), _createElementBlock("div", _hoisted_64, [
                                           (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(_ctx.ovThreaded, (m) => {
                                             return (_openBlock(), _createElementBlock("div", {
                                               key: m.id,
@@ -700,46 +733,47 @@ function render(_ctx, _cache) {
                                                 onClick: $event => (_ctx.ovReplyTo(m, m)),
                                                 style: {"cursor":"pointer"}
                                               }, [
-                                                _createElementVNode("div", _hoisted_64, [
+                                                _createElementVNode("div", _hoisted_66, [
                                                   _createElementVNode("div", {
                                                     class: "msg-avatar-sm msg-avatar-click",
                                                     onClick: _withModifiers($event => (_ctx.ovOpenAuthor(m)), ["stop"]),
-                                                    onTouchstart: _cache[29] || (_cache[29] = _withModifiers(() => {}, ["stop"])),
-                                                    onTouchend: _cache[30] || (_cache[30] = _withModifiers(() => {}, ["stop"]))
+                                                    onTouchstart: _cache[35] || (_cache[35] = _withModifiers(() => {}, ["stop"])),
+                                                    onTouchend: _cache[36] || (_cache[36] = _withModifiers(() => {}, ["stop"]))
                                                   }, [
-                                                    (m.author_avatar)
+                                                    (m.author_avatar && !_ctx.isImgFailed(m.author_avatar))
                                                       ? (_openBlock(), _createElementBlock("img", {
                                                           key: 0,
                                                           src: m.author_avatar,
-                                                          alt: ""
-                                                        }, null, 8 /* PROPS */, _hoisted_66))
-                                                      : (_openBlock(), _createElementBlock("span", _hoisted_67, _toDisplayString((m.author_nickname || '?')[0]), 1 /* TEXT */))
-                                                  ], 40 /* PROPS, NEED_HYDRATION */, _hoisted_65),
-                                                  _createElementVNode("span", _hoisted_68, _toDisplayString(m.author_nickname) + " · " + _toDisplayString(m.author_uid), 1 /* TEXT */),
-                                                  _hoisted_69,
+                                                          alt: "",
+                                                          onError: $event => (_ctx.retryImg($event, 2, ()=>{ _ctx.markImgFailed(m.author_avatar) }))
+                                                        }, null, 40 /* PROPS, NEED_HYDRATION */, _hoisted_68))
+                                                      : (_openBlock(), _createElementBlock("span", _hoisted_69, _toDisplayString((m.author_nickname || '?')[0]), 1 /* TEXT */))
+                                                  ], 40 /* PROPS, NEED_HYDRATION */, _hoisted_67),
+                                                  _createElementVNode("span", _hoisted_70, _toDisplayString(m.author_nickname) + " · " + _toDisplayString(m.author_uid), 1 /* TEXT */),
+                                                  _hoisted_71,
                                                   (m.can_delete)
                                                     ? (_openBlock(), _createElementBlock("span", {
                                                         key: 0,
                                                         class: "msg-del",
                                                         onClick: _withModifiers($event => (_ctx.ovDeleteMessage(m)), ["stop"])
-                                                      }, "删除", 8 /* PROPS */, _hoisted_70))
+                                                      }, "删除", 8 /* PROPS */, _hoisted_72))
                                                     : (!m.is_mine)
                                                       ? (_openBlock(), _createElementBlock("span", {
                                                           key: 1,
                                                           class: "msg-report",
                                                           onClick: _withModifiers($event => (_ctx.openReportDialog(m)), ["stop"])
-                                                        }, "举报", 8 /* PROPS */, _hoisted_71))
+                                                        }, "举报", 8 /* PROPS */, _hoisted_73))
                                                       : _createCommentVNode("v-if", true)
                                                 ]),
-                                                _createElementVNode("div", _hoisted_72, _toDisplayString(m.content), 1 /* TEXT */),
-                                                _createElementVNode("div", _hoisted_73, [
-                                                  _createElementVNode("span", _hoisted_74, _toDisplayString(_ctx.fmtTimeAgo(m.created_at)), 1 /* TEXT */),
+                                                _createElementVNode("div", _hoisted_74, _toDisplayString(m.content), 1 /* TEXT */),
+                                                _createElementVNode("div", _hoisted_75, [
+                                                  _createElementVNode("span", _hoisted_76, _toDisplayString(_ctx.fmtTimeAgo(m.created_at)), 1 /* TEXT */),
                                                   _createElementVNode("span", {
                                                     class: "msg-reply-btn",
                                                     onClick: _withModifiers($event => (_ctx.ovReplyTo(m, m)), ["stop"])
-                                                  }, "回复", 8 /* PROPS */, _hoisted_75)
+                                                  }, "回复", 8 /* PROPS */, _hoisted_77)
                                                 ])
-                                              ], 8 /* PROPS */, _hoisted_63),
+                                              ], 8 /* PROPS */, _hoisted_65),
                                               (_openBlock(true), _createElementBlock(_Fragment, null, _renderList(m.replies, (r) => {
                                                 return (_openBlock(), _createElementBlock("div", {
                                                   key: r.id,
@@ -747,45 +781,46 @@ function render(_ctx, _cache) {
                                                   onClick: $event => (_ctx.ovReplyTo(r, m)),
                                                   style: {"cursor":"pointer"}
                                                 }, [
-                                                  _createElementVNode("div", _hoisted_77, [
+                                                  _createElementVNode("div", _hoisted_79, [
                                                     _createElementVNode("div", {
                                                       class: "msg-avatar-sm msg-avatar-click",
                                                       onClick: _withModifiers($event => (_ctx.ovOpenAuthor(r)), ["stop"]),
-                                                      onTouchstart: _cache[31] || (_cache[31] = _withModifiers(() => {}, ["stop"])),
-                                                      onTouchend: _cache[32] || (_cache[32] = _withModifiers(() => {}, ["stop"]))
+                                                      onTouchstart: _cache[37] || (_cache[37] = _withModifiers(() => {}, ["stop"])),
+                                                      onTouchend: _cache[38] || (_cache[38] = _withModifiers(() => {}, ["stop"]))
                                                     }, [
-                                                      (r.author_avatar)
+                                                      (r.author_avatar && !_ctx.isImgFailed(r.author_avatar))
                                                         ? (_openBlock(), _createElementBlock("img", {
                                                             key: 0,
                                                             src: r.author_avatar,
-                                                            alt: ""
-                                                          }, null, 8 /* PROPS */, _hoisted_79))
-                                                        : (_openBlock(), _createElementBlock("span", _hoisted_80, _toDisplayString((r.author_nickname || '?')[0]), 1 /* TEXT */))
-                                                    ], 40 /* PROPS, NEED_HYDRATION */, _hoisted_78),
-                                                    _createElementVNode("span", _hoisted_81, _toDisplayString(r.author_nickname) + " · " + _toDisplayString(r.author_uid), 1 /* TEXT */),
-                                                    _hoisted_82,
+                                                            alt: "",
+                                                            onError: $event => (_ctx.retryImg($event, 2, ()=>{ _ctx.markImgFailed(r.author_avatar) }))
+                                                          }, null, 40 /* PROPS, NEED_HYDRATION */, _hoisted_81))
+                                                        : (_openBlock(), _createElementBlock("span", _hoisted_82, _toDisplayString((r.author_nickname || '?')[0]), 1 /* TEXT */))
+                                                    ], 40 /* PROPS, NEED_HYDRATION */, _hoisted_80),
+                                                    _createElementVNode("span", _hoisted_83, _toDisplayString(r.author_nickname) + " · " + _toDisplayString(r.author_uid), 1 /* TEXT */),
+                                                    _hoisted_84,
                                                     (r.can_delete)
                                                       ? (_openBlock(), _createElementBlock("span", {
                                                           key: 0,
                                                           class: "msg-del",
                                                           onClick: _withModifiers($event => (_ctx.ovDeleteMessage(r)), ["stop"])
-                                                        }, "删除", 8 /* PROPS */, _hoisted_83))
+                                                        }, "删除", 8 /* PROPS */, _hoisted_85))
                                                       : (!r.is_mine)
                                                         ? (_openBlock(), _createElementBlock("span", {
                                                             key: 1,
                                                             class: "msg-report",
                                                             onClick: _withModifiers($event => (_ctx.openReportDialog(r)), ["stop"])
-                                                          }, "举报", 8 /* PROPS */, _hoisted_84))
+                                                          }, "举报", 8 /* PROPS */, _hoisted_86))
                                                         : _createCommentVNode("v-if", true)
                                                   ]),
-                                                  _createElementVNode("div", _hoisted_85, [
+                                                  _createElementVNode("div", _hoisted_87, [
                                                     (r.reply_to_nickname && r.reply_to_id && r.reply_to_id !== m.id)
-                                                      ? (_openBlock(), _createElementBlock("span", _hoisted_86, [
+                                                      ? (_openBlock(), _createElementBlock("span", _hoisted_88, [
                                                           _createTextVNode("回复 "),
-                                                          _createElementVNode("span", _hoisted_87, [
+                                                          _createElementVNode("span", _hoisted_89, [
                                                             _createTextVNode("@" + _toDisplayString(r.reply_to_nickname), 1 /* TEXT */),
                                                             (r.reply_to_uid)
-                                                              ? (_openBlock(), _createElementBlock("span", _hoisted_88, " · " + _toDisplayString(r.reply_to_uid), 1 /* TEXT */))
+                                                              ? (_openBlock(), _createElementBlock("span", _hoisted_90, " · " + _toDisplayString(r.reply_to_uid), 1 /* TEXT */))
                                                               : _createCommentVNode("v-if", true)
                                                           ]),
                                                           _createTextVNode("：")
@@ -793,40 +828,40 @@ function render(_ctx, _cache) {
                                                       : _createCommentVNode("v-if", true),
                                                     _createTextVNode(_toDisplayString(r.content), 1 /* TEXT */)
                                                   ]),
-                                                  _createElementVNode("div", _hoisted_89, [
-                                                    _createElementVNode("span", _hoisted_90, _toDisplayString(_ctx.fmtTimeAgo(r.created_at)), 1 /* TEXT */),
+                                                  _createElementVNode("div", _hoisted_91, [
+                                                    _createElementVNode("span", _hoisted_92, _toDisplayString(_ctx.fmtTimeAgo(r.created_at)), 1 /* TEXT */),
                                                     _createElementVNode("span", {
                                                       class: "msg-reply-btn",
                                                       onClick: _withModifiers($event => (_ctx.ovReplyTo(r, m)), ["stop"])
-                                                    }, "回复", 8 /* PROPS */, _hoisted_91)
+                                                    }, "回复", 8 /* PROPS */, _hoisted_93)
                                                   ])
-                                                ], 8 /* PROPS */, _hoisted_76))
+                                                ], 8 /* PROPS */, _hoisted_78))
                                               }), 128 /* KEYED_FRAGMENT */))
                                             ]))
                                           }), 128 /* KEYED_FRAGMENT */))
                                         ])),
                                   (_ctx.ovReplyTarget)
-                                    ? (_openBlock(), _createElementBlock("div", _hoisted_92, [
+                                    ? (_openBlock(), _createElementBlock("div", _hoisted_94, [
                                         _createElementVNode("span", null, "正在回复 " + _toDisplayString(_ctx.ovReplyTarget.author_nickname), 1 /* TEXT */),
                                         _createElementVNode("span", {
                                           class: "msg-reply-cancel",
-                                          onClick: _cache[33] || (_cache[33] = (...args) => (_ctx.ovCancelReply && _ctx.ovCancelReply(...args)))
+                                          onClick: _cache[39] || (_cache[39] = (...args) => (_ctx.ovCancelReply && _ctx.ovCancelReply(...args)))
                                         }, "取消")
                                       ]))
                                     : _createCommentVNode("v-if", true),
-                                  _createElementVNode("div", _hoisted_93, [
+                                  _createElementVNode("div", _hoisted_95, [
                                     _withDirectives(_createElementVNode("input", {
-                                      "onUpdate:modelValue": _cache[34] || (_cache[34] = $event => ((_ctx.ovMsgText) = $event)),
+                                      "onUpdate:modelValue": _cache[40] || (_cache[40] = $event => ((_ctx.ovMsgText) = $event)),
                                       class: "msg-input",
                                       placeholder: _ctx.ovReplyTarget ? '回复 ' + _ctx.ovReplyTarget.author_nickname + '：' : '写下你的留言…'
-                                    }, null, 8 /* PROPS */, _hoisted_94), [
+                                    }, null, 8 /* PROPS */, _hoisted_96), [
                                       [_vModelText, _ctx.ovMsgText]
                                     ]),
                                     _createElementVNode("button", {
                                       class: "msg-send",
                                       disabled: !_ctx.ovMsgText.trim() || _ctx.ovMsgSending,
-                                      onClick: _cache[35] || (_cache[35] = (...args) => (_ctx.ovSendMessage && _ctx.ovSendMessage(...args)))
-                                    }, _toDisplayString(_ctx.ovMsgSending ? '发送中…' : '发送'), 9 /* TEXT, PROPS */, _hoisted_95)
+                                      onClick: _cache[41] || (_cache[41] = (...args) => (_ctx.ovSendMessage && _ctx.ovSendMessage(...args)))
+                                    }, _toDisplayString(_ctx.ovMsgSending ? '发送中…' : '发送'), 9 /* TEXT, PROPS */, _hoisted_97)
                                   ])
                                 ]))
                           ]),
@@ -835,31 +870,31 @@ function render(_ctx, _cache) {
                       ])
                     ], 32 /* NEED_HYDRATION */),
                     (_ctx.ovCardTab === 'profile')
-                      ? (_openBlock(), _createElementBlock("div", _hoisted_96, [
+                      ? (_openBlock(), _createElementBlock("div", _hoisted_98, [
                           (!_ctx.overviewSheet.is_self)
                             ? (_openBlock(), _createElementBlock("button", {
                                 key: 0,
                                 class: "feedback-btn",
-                                onClick: _cache[42] || (_cache[42] = (...args) => (_ctx.ovOpenFeedback && _ctx.ovOpenFeedback(...args)))
+                                onClick: _cache[48] || (_cache[48] = (...args) => (_ctx.ovOpenFeedback && _ctx.ovOpenFeedback(...args)))
                               }, "反馈"))
                             : _createCommentVNode("v-if", true),
                           (_ctx.ovCanPraise)
                             ? (_openBlock(), _createElementBlock("button", {
                                 key: 1,
                                 class: _normalizeClass(["praise-btn", { praised: _ctx.ovPraised }]),
-                                onClick: _cache[43] || (_cache[43] = $event => (_ctx.togglePraise(_ctx.overviewSheet))),
+                                onClick: _cache[49] || (_cache[49] = $event => (_ctx.togglePraise(_ctx.overviewSheet))),
                                 disabled: _ctx.actionLoading || _ctx.praiseBusy
                               }, [
                                 _createVNode(_component_van_icon, { name: "good-job" })
-                              ], 10 /* CLASS, PROPS */, _hoisted_97))
+                              ], 10 /* CLASS, PROPS */, _hoisted_99))
                             : _createCommentVNode("v-if", true),
                           (!_ctx.overviewSheet.is_self && !_ctx.isObserver)
                             ? (_openBlock(), _createElementBlock("button", {
                                 key: 2,
                                 class: _normalizeClass(["heart-btn", { liked: _ctx.ovLiked }]),
-                                onClick: _cache[44] || (_cache[44] = $event => (_ctx.openLikeDialogForUser(_ctx.overviewSheet))),
+                                onClick: _cache[50] || (_cache[50] = $event => (_ctx.openLikeDialogForUser(_ctx.overviewSheet))),
                                 disabled: _ctx.actionLoading || _ctx.ovLiked
-                              }, "♥", 10 /* CLASS, PROPS */, _hoisted_98))
+                              }, "♥", 10 /* CLASS, PROPS */, _hoisted_100))
                             : _createCommentVNode("v-if", true)
                         ]))
                       : _createCommentVNode("v-if", true)
@@ -868,12 +903,12 @@ function render(_ctx, _cache) {
                     type: "button",
                     class: "ov-card-close",
                     "aria-label": "关闭",
-                    onClick: _cache[49] || (_cache[49] = (...args) => (_ctx.closeOverviewCard && _ctx.closeOverviewCard(...args)))
+                    onClick: _cache[55] || (_cache[55] = (...args) => (_ctx.closeOverviewCard && _ctx.closeOverviewCard(...args)))
                   }, [
                     _createVNode(_component_van_icon, { name: "cross" })
                   ])
                 ]))
-              : (_openBlock(), _createElementBlock("div", _hoisted_99, [
+              : (_openBlock(), _createElementBlock("div", _hoisted_101, [
                   _createVNode(_component_van_loading, { size: "24px" })
                 ]))
           ])

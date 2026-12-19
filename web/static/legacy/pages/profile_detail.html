@@ -7,7 +7,7 @@
   </div>
   <div v-else class="profile-detail">
     <div class="profile-photo-section">
-      <img v-if="profileData.photo" :src="profileData.photo" alt="">
+      <img v-if="profileData.photo" :src="profileData.photo" alt="" @error="retryImg($event, 2, ()=>{ profileData.photo='' })">
       <div v-else class="profile-photo-placeholder">{{ profileData.gender==='男性' ? '👨' : '👩' }}</div>
     </div>
     <div class="ud-name" v-if="profileData.nickname">

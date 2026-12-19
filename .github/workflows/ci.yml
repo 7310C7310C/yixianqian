@@ -57,6 +57,8 @@ jobs:
       # 不会生成任何 .br，这里的 -check 因缺失而失败（防止 Brotli 静默消失）。
       - name: 静态 Brotli 预压缩
         run: go run ./tools/static_brotli -check
+      - name: 生成物门禁（SPA 子集/页面 chunk，无网络/DB）
+        run: make spa-check
       - name: vet
         run: go vet ./...
       - name: 构建

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 )
@@ -390,5 +391,97 @@ func TestIntegrationNotifications(t *testing.T) {
 	}
 	if count, err := database.UnreadNotificationCount(ctx, owner.ID); err != nil || count != 1 {
 		t.Fatalf("legacy notification unread = %d err=%v", count, err)
+	}
+}
+
+// TestIntegrationCreateMessageConcurrentIdempotent reproduces the 5-second
+// duplicate-suppression race: identical concurrent submissions must serialize on
+// the advisory lock, insert exactly one row and all return that same message.
+func TestIntegrationCreateMessageConcurrentIdempotent(t *testing.T) {
+	database := openMessageTestDB(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	author, err := database.UpsertLegacyUser(ctx, "U-MSG-C-"+randomDigits(t, 10), "1"+randomDigits(t, 10), "并发作者")
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, err := database.UpsertLegacyUser(ctx, "U-MSG-C-"+randomDigits(t, 10), "1"+randomDigits(t, 10), "并发卡主")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cleanupCancel()
+		_, _ = database.pool.Exec(cleanupCtx, `DELETE FROM notifications WHERE user_id = ANY($1)`,
+			[]int64{author.ID, target.ID})
+		_, _ = database.pool.Exec(cleanupCtx, `DELETE FROM users WHERE id = ANY($1)`,
+			[]int64{author.ID, target.ID})
+	})
+
+	content := "并发相同留言 " + randomDigits(t, 8)
+	const workers = 8
+	start := make(chan struct{})
+	ids := make(chan int64, workers)
+	errCh := make(chan error, workers)
+	var wg sync.WaitGroup
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			msg, err := database.CreateMessage(context.Background(), CreateMessageParams{
+				TargetUserID: target.ID,
+				AuthorID:     author.ID,
+				Content:      content,
+			})
+			if err != nil {
+				errCh <- err
+				return
+			}
+			ids <- msg.ID
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(ids)
+	close(errCh)
+	for err := range errCh {
+		t.Fatalf("concurrent create message: %v", err)
+	}
+	firstID := int64(0)
+	seen := map[int64]bool{}
+	for id := range ids {
+		if firstID == 0 {
+			firstID = id
+		}
+		if id != firstID {
+			t.Fatalf("concurrent submissions returned different ids: %d vs %d", id, firstID)
+		}
+		seen[id] = true
+	}
+	if len(seen) != 1 || firstID == 0 {
+		t.Fatalf("returned ids = %v, want one id", seen)
+	}
+	var rows int
+	if err := database.pool.QueryRow(ctx,
+		`SELECT count(*) FROM messages
+		  WHERE author_id = $1 AND target_user_id = $2 AND content = $3`,
+		author.ID, target.ID, content).Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 1 {
+		t.Fatalf("persisted duplicate messages = %d, want 1", rows)
+	}
+	// Same transaction inserted the recipient notification once only.
+	var notifRows int
+	if err := database.pool.QueryRow(ctx,
+		`SELECT count(*) FROM notifications
+		  WHERE user_id = $1 AND payload->>'event_key' = $2`,
+		target.ID, "message:"+strconv.FormatInt(firstID, 10)+":"+strconv.FormatInt(target.ID, 10)).Scan(&notifRows); err != nil {
+		t.Fatal(err)
+	}
+	if notifRows != 1 {
+		t.Fatalf("recipient message notifications = %d, want 1", notifRows)
 	}
 }

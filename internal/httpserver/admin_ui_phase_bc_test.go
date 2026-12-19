@@ -41,6 +41,8 @@ func TestAdminPhaseBCTemplatesUseDesignSystem(t *testing.T) {
 				Statuses:     adminUserStatusOptions(),
 				CanReview:    true,
 				CanManage:    true,
+				// reviewer 现受同级保护，模板按钮只对最高管理员显示。
+				SuperAdmin: true,
 			}},
 			want: []string{
 				`class="admin-page-head"`, "用户审核与管理", "admin-stat-grid",

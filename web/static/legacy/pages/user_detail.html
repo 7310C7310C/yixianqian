@@ -3,8 +3,8 @@
     <van-icon name="arrow-left"></van-icon> 返回
   </div>
   <div class="user-detail-card" v-if="userDetail">
-    <div class="ud-photo" @click="openPhotoViewerForUser(userDetail)">
-      <img v-if="userDetail.photos && userDetail.photos.length" :src="(userDetail.photos_thumb && userDetail.photos_thumb[0]) || userDetail.photos[0]" alt="">
+    <div class="ud-photo" role="button" tabindex="0" aria-label="查看大图" @click="openPhotoViewerForUser(userDetail)" @keydown.enter.prevent="openPhotoViewerForUser(userDetail)" @keydown.space.prevent="openPhotoViewerForUser(userDetail)">
+      <img v-if="userDetail.photos && userDetail.photos.length" :src="(userDetail.photos_thumb && userDetail.photos_thumb[0]) || userDetail.photos[0]" alt="" @error="retryImg($event, 2, ()=>{ userDetail.photos=[]; userDetail.photos_thumb=[]; })">
       <template v-else>{{ userDetail.gender==='男性' ? '👨' : '👩' }}</template>
     </div>
     <div class="ud-name">{{ userDetail.nickname }}
@@ -36,7 +36,7 @@
     <div style="padding:20px 12px;" v-else-if="!userDetailHideActions && canPraiseDetail">
       <button class="praise-btn" style="margin:0 auto;" :class="{praised: !!userDetail.praised}"
               @click="togglePraise(userDetail)" :disabled="actionLoading || praiseBusy"><van-icon name="good-job" /></button>
-      <div style="text-align:center; margin-top:8px; color:#969799; font-size:12px;">
+      <div style="text-align:center; margin-top:8px; color:var(--yxq-muted-ink); font-size:12px;">
         {{ userDetail && userDetail.praised ? '已点赞' : '点个赞' }}
       </div>
     </div>

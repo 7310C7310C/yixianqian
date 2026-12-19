@@ -340,6 +340,9 @@ func TestServeThumbVariantWebPMissKeepsRedirect(t *testing.T) {
 	if got := rec.Header().Get("Location"); got != "/cards/photo/m1?size=thumb" {
 		t.Fatalf("location=%q", got)
 	}
+	if got := rec.Header().Get("Cache-Control"); got != "private, max-age=86400" {
+		t.Fatalf("redirect cache-control = %q, want private, max-age=86400", got)
+	}
 }
 
 func TestServeMediaHeroWebPNegotiation(t *testing.T) {

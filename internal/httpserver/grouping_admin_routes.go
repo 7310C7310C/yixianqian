@@ -82,8 +82,10 @@ func decodeAdminActivityRef(raw json.RawMessage) string {
 func readAdminGroupPayload(r *http.Request) (adminGroupPayload, error) {
 	var payload adminGroupPayload
 	if strings.Contains(strings.ToLower(r.Header.Get("Content-Type")), "application/json") {
-		dec := json.NewDecoder(io.LimitReader(r.Body, 16<<10))
-		if err := dec.Decode(&payload); err != nil && err != io.EOF {
+		// 请求体已由 adminAPIHeaderWith 套上 MaxBytesReader(maxFormBytes)；
+		// 超限时返回 *http.MaxBytesError，由调用方映射为 413。
+		dec := json.NewDecoder(r.Body)
+		if err := dec.Decode(&payload); err != nil && !errors.Is(err, io.EOF) {
 			return payload, err
 		}
 		return payload, nil
@@ -188,12 +190,16 @@ func (a *App) apiAdminGroupPreview(w http.ResponseWriter, r *http.Request, _ adm
 }
 
 func (a *App) apiAdminGroupRun(w http.ResponseWriter, r *http.Request, access adminAccess) {
-	if !a.headerCSRFValid(r) {
-		writeAPIError(w, http.StatusForbidden, "csrf_failed", "表单已过期，请重新整理页面后再试。")
+	if !a.adminAPIHeaderWith(w, r, "csrf_failed", "表单已过期，请重新整理页面后再试。") {
 		return
 	}
 	payload, err := readAdminGroupPayload(r)
 	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeAPIError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "请求内容过大。")
+			return
+		}
 		writeAPIError(w, http.StatusBadRequest, "invalid_payload", "请求内容不合法。")
 		return
 	}
@@ -224,12 +230,16 @@ func (a *App) apiAdminGroupRun(w http.ResponseWriter, r *http.Request, access ad
 }
 
 func (a *App) apiAdminGroupReset(w http.ResponseWriter, r *http.Request, access adminAccess) {
-	if !a.headerCSRFValid(r) {
-		writeAPIError(w, http.StatusForbidden, "csrf_failed", "表单已过期，请重新整理页面后再试。")
+	if !a.adminAPIHeaderWith(w, r, "csrf_failed", "表单已过期，请重新整理页面后再试。") {
 		return
 	}
 	payload, err := readAdminGroupPayload(r)
 	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeAPIError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "请求内容过大。")
+			return
+		}
 		writeAPIError(w, http.StatusBadRequest, "invalid_payload", "请求内容不合法。")
 		return
 	}

@@ -55,11 +55,13 @@ func TestIntegrationAdminRBAC(t *testing.T) {
 	admin2 := newUser("管理员二")
 	plain := newUser("普通用户")
 	rejectTarget := newUser("待拒绝用户")
+	peerReviewer := newUser("同级审核员")
+	plainByReviewer := newUser("审核员普通待审")
 	t.Cleanup(func() {
 		_, _ = database.pool.Exec(context.Background(),
 			`DELETE FROM users WHERE id = ANY($1)`,
 			[]int64{super1.ID, super2.ID, reviewer.ID, adminUser.ID,
-				admin2.ID, plain.ID, rejectTarget.ID})
+				admin2.ID, plain.ID, rejectTarget.ID, peerReviewer.ID, plainByReviewer.ID})
 	})
 
 	// super_admin is unconditional.
@@ -86,6 +88,9 @@ func TestIntegrationAdminRBAC(t *testing.T) {
 	// reviewer only sees the seeded reviewer permissions.
 	if changed, err := database.AssignAdminRole(ctx, reviewer.ID, "reviewer", true); err != nil || !changed {
 		t.Fatalf("assign reviewer: changed=%v err=%v", changed, err)
+	}
+	if changed, err := database.AssignAdminRole(ctx, peerReviewer.ID, "reviewer", true); err != nil || !changed {
+		t.Fatalf("assign peer reviewer: changed=%v err=%v", changed, err)
 	}
 	if ok, err := database.UserHasAdminPermission(ctx, reviewer.ID, "user.review"); err != nil || !ok {
 		t.Fatalf("reviewer user.review = %v err=%v", ok, err)
@@ -224,6 +229,31 @@ func TestIntegrationAdminRBAC(t *testing.T) {
 	}
 	if _, err := database.ApproveAdminUser(ctx, admin2.ID, adminUser.ID, "越权通过"); !errors.Is(err, ErrAdminPrivileged) {
 		t.Fatalf("admin approve admin err = %v", err)
+	}
+	// Any admin role is protected: a reviewer cannot approve/reject/disable/reset
+	// a peer reviewer, while super_admin still can; ordinary pending users stay
+	// reviewable by reviewers.
+	if _, err := database.ApproveAdminUser(ctx, peerReviewer.ID, reviewer.ID, "同级越权"); !errors.Is(err, ErrAdminPrivileged) {
+		t.Fatalf("reviewer approve peer reviewer err = %v", err)
+	}
+	if _, err := database.RejectAdminUser(ctx, peerReviewer.ID, reviewer.ID, "同级越权"); !errors.Is(err, ErrAdminPrivileged) {
+		t.Fatalf("reviewer reject peer reviewer err = %v", err)
+	}
+	if _, err := database.SetAdminUserEnabled(ctx, peerReviewer.ID, reviewer.ID, false); !errors.Is(err, ErrAdminPrivileged) {
+		t.Fatalf("reviewer disable peer reviewer err = %v", err)
+	}
+	peerTempHash, err := auth.HashPassword("peer-temp-password-probe-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := database.AdminSetTempPassword(ctx, peerReviewer.ID, peerTempHash, time.Now().Add(time.Hour), reviewer.ID); !errors.Is(err, ErrAdminPrivileged) {
+		t.Fatalf("reviewer reset peer reviewer err = %v", err)
+	}
+	if previous, err := database.ApproveAdminUser(ctx, peerReviewer.ID, super2.ID, "最高管理员代审"); err != nil || previous != "pending" {
+		t.Fatalf("super approve peer reviewer: previous=%q err=%v", previous, err)
+	}
+	if previous, err := database.ApproveAdminUser(ctx, plainByReviewer.ID, reviewer.ID, "普通用户正常审核"); err != nil || previous != "pending" {
+		t.Fatalf("reviewer approve plain pending: previous=%q err=%v", previous, err)
 	}
 	// Same-level resets are allowed for super admins and plain users for any
 	// actor holding user.manage.

@@ -3,7 +3,7 @@
 <!-- doc-meta
 owner: maintainer
 status: current
-last_verified: 2026-12-14
+last_verified: 2026-12-19
 sources: []
 -->
 
@@ -34,6 +34,7 @@ sources: []
 
 ### 1.5 管理台权限
 - 决策：临时密码/停用/恢复/审核对同级或上级仅 `super_admin` 可执行；临时密码还需 `user.manage`；`approve/reject` 只接受 pending/rejected；handler 与 DB 双重校验；最后一位 super_admin 不可删。
+- 决策：observer 视图/活动名单开关以 DB 实时校验为准且列表与详情一致，observer 只读（含留言删除/举报）；业务 GET 无写副作用（审计查看/导出写 `admin.audit.view/export` 行除外），写操作只走 POST+CSRF；`native_admin` 服务端校验权限与参数；审计 CSV 转义公式/引号防注入；举报处理 SSR/API/legacy 共用收尾（审计 + 通知举报人/被删留言作者）；管理台 iframe 缺会话/失效渲染管理错误页（仅 401 给 Relogin 顶层链接），顶层仍 303。
 - 不要做：不让 admin 重置同级/上级；不让 reviewer 停用 active；不跳过审计。验证：`TestIntegrationAdminPrivilegeBoundaries`、`TestIntegrationAdminRBAC`。
 
 ## 2. 产品行为
@@ -87,7 +88,7 @@ sources: []
 
 ### 3.4 文档治理
 - 决策：路由/env/migration/Makefile/目录以 code 为准，历史以 git log 为准；docs 只写意图、非目标、硬约束、验收、当前状态、现行决策、操作陷阱（AI 可直接读 code/git；复制机械事实会漂移并增加文档税）；同一事实只一个 owner，其他只链接。
-- 不要做：不在 docs 写批次历史、旧快照、路由表、测试输出、重复部署命令。验证：`make docs-check`（预算 + 日期行检查）；fresh clone 按 AGENTS 找到入口。
+- 不要做：不在 docs 写批次历史、旧快照、路由表、测试输出、重复部署命令。验证：`make docs-check`（预算 + 日期行检查）；fresh clone 按 AGENTS 找到入口；部署闸：仅 `docs/*`、`*.md` 算 docs-only 且仍过 CI（最近 code commit）+ Docs（当前 tip），`.team/*` 算代码；测试证据遇缺数据/服务未就绪显式记 SKIP，e2e 汇总列 SKIP 且 `E2E_STRICT=1` 退出 3，禁止写“全部通过”。
 
 ## 4. 性能与前端
 
@@ -108,10 +109,8 @@ sources: []
 
 ## 5. 不要复活
 
-- 顶层 `/admin` SSR/404；第二套管理 UI；`/welcome` 独立页；首页二维码；公开页源码中文。
-- `/legacy/api` 边缘缓存；`$cookie_` 进 cache key；`vant.full.min.*`；未预编译模板；手改生成物。
-- Redis/队列/微服务/K8s；飞书 runtime；第二套用户 UI；短信 OTP；品牌启动页/静态岛；首卡引导气泡。
-- 未授权生产部署；批量 grandfather 身份证；静默回填腾讯合规。
+- 顶层 `/admin` SSR/404；第二套管理 UI；`/welcome` 独立页；首页二维码；公开页源码中文；`/legacy/api` 边缘缓存；`$cookie_` 进 cache key；`vant.full.min.*`；未预编译模板；手改生成物。
+- Redis/队列/微服务/K8s；飞书 runtime；第二套用户 UI；短信 OTP；品牌启动页/静态岛；首卡引导气泡；未授权生产部署；批量 grandfather 身份证；静默回填腾讯合规。
 
 ## 6. 新增决策
 
@@ -120,13 +119,12 @@ sources: []
 ## 7. 2026-11-07 安全与合规整改（PM 批准全量收口）
 
 - 依赖：Go 1.25 + pgx 5.9.2 / x/image 0.45 / x/text 0.41；CI 跑 govulncheck。why：`/register` 在匿名阶段解码用户图片，x/image 解码器 OOM/panic 是公开 DoS 面。
-- 身份证密钥：`PII_SECRET` 独立于 `SESSION_SECRET`，AES 与去重 HMAC 使用不同派生钥；`cmd/piirotate` 先备份再一次性重加密。why：单钥跨用途 + 泄露后全量 PII 失守。
+- 身份证密钥：`PII_SECRET` 独立于 `SESSION_SECRET`，AES 与去重 HMAC 使用不同派生钥；`cmd/piirotate` 仅准备需轮换行（已用新钥的计入 already 跳过），autodeploy 切换前先 `-dry-run`，rotate>0 才 stop→backup→migrate→piirotate→start，rotate=0 只 migrate→restart；`.pii_rotating` 进行中标记阻断回滚、健康后清除，`.pii_rotated` 仅信息不阻断 post-split 回滚。why：单钥跨用途 + 泄露后全量 PII 失守，且避免每次部署停服全库 dump/永久阻断回滚。
 - 注册同意：`privacy_consent` 必选、落 `privacy_consent_at/version`；微信号展示同意（`contact_consent`）单独可选，不再硬编码 true。
 - 管理台：`ADMIN_SESSION_TTL` 默认 0（不额外限制）；见 §8。why：管理台与用户同源同 cookie；8h 绝对年龄会把仍有效的用户会话判成 401，而 `/login` 对已登录用户 303 回 `/`，形成「过期→重新登录→再过期」死循环（2026-11-10 PM 报障）。
-- 登录锁定：5 次后指数退避（1s…5min），锁定期间正确密码仍可登录且不延长锁定。why：防止知道手机号的人定向永久锁号。
-- SSE：4 条快照查询合并为 1 条；单账号最多 3 条流；Shutdown 主动发 `reconnect`。why：在线用户空转查询与部署硬断。
+- 登录锁定：5 次后指数退避（1s…5min），锁定期间正确密码仍可登录且不延长锁定。why：防止知道手机号的人定向永久锁号。SSE：4 条快照查询合并为 1 条；单账号最多 3 条流；Shutdown 主动发 `reconnect`。why：在线用户空转查询与部署硬断。
 - 活动名单：`ACTIVITY_ROSTER_ENABLED` 默认 false（只显示人数）。why：婚恋资料默认最小暴露；需要公开名单时显式打开。
-- 迁移：生产 `AUTO_MIGRATE=false`，autodeploy 先跑 `bin/migrate`；`schema_migrations` 存 sha256。why：DDL 与发布解耦，改名/改内容可检测。
+- 迁移：生产 `AUTO_MIGRATE=false`，autodeploy 先跑 `bin/migrate`；`seed`/`token`/`facebackfill` 等运维 CLI 也仅在 `AUTO_MIGRATE=true` 时自行 migrate；`schema_migrations` 存 sha256。why：DDL 与发布解耦，改名/改内容可检测。
 - 不做：缩短媒体缓存（PM 决定保持缩略图 24h/原图 1h）；管理台独立子域（需要 DNS/TLS，另批）；HSTS preload（不可逆承诺）。
 
 ## 8. 2026-11-10 会话保持（PM 要求）

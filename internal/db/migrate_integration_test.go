@@ -130,6 +130,56 @@ func migrationColumnNullable(t *testing.T, ctx context.Context, database *DB, ta
 	return true, isNullable == "YES"
 }
 
+func migrationIndexMeta(t *testing.T, ctx context.Context, database *DB, name string) (exists, unique bool) {
+	t.Helper()
+	var isUnique bool
+	err := database.pool.QueryRow(ctx, `
+		SELECT i.indisunique
+		  FROM pg_class c
+		  JOIN pg_index i ON i.indexrelid = c.oid
+		  JOIN pg_namespace n ON n.oid = c.relnamespace
+		 WHERE n.nspname = 'public' AND c.relname = $1`, name).Scan(&isUnique)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, false
+	}
+	if err != nil {
+		t.Fatalf("read index %s: %v", name, err)
+	}
+	return true, isUnique
+}
+
+func migrationTableExists(t *testing.T, ctx context.Context, database *DB, table string) bool {
+	t.Helper()
+	var exists bool
+	if err := database.pool.QueryRow(ctx,
+		`SELECT EXISTS (
+		   SELECT 1 FROM information_schema.tables
+		    WHERE table_schema = 'public' AND table_name = $1
+		 )`, table).Scan(&exists); err != nil {
+		t.Fatalf("read table %s: %v", table, err)
+	}
+	return exists
+}
+
+func migrationConstraintValidated(t *testing.T, ctx context.Context, database *DB, table, name string) (exists, validated bool) {
+	t.Helper()
+	var isValidated bool
+	err := database.pool.QueryRow(ctx, `
+		SELECT c.convalidated
+		  FROM pg_constraint c
+		  JOIN pg_class t ON t.oid = c.conrelid
+		  JOIN pg_namespace n ON n.oid = t.relnamespace
+		 WHERE n.nspname = 'public' AND t.relname = $1 AND c.conname = $2`,
+		table, name).Scan(&isValidated)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, false
+	}
+	if err != nil {
+		t.Fatalf("read constraint %s.%s: %v", table, name, err)
+	}
+	return true, isValidated
+}
+
 // TestIntegrationMigrationUpgradeFromV5 covers the release path: a database at
 // schema version 5 must apply 0006 and 0007 and end with the weekly list table
 // and the ID-card hash column.
@@ -142,6 +192,30 @@ func TestIntegrationMigrationUpgradeFromV5(t *testing.T) {
 	t.Cleanup(database.Close)
 	applyMigrationsThrough(t, ctx, database, 5)
 
+	// 0017 的清理逻辑：v5 已有 notifications.payload；预置同用户重复 event_key、
+	// 无 event_key 行以及另一用户的同 key 行，迁移后只保留最早一条重复项。
+	var dupUser, otherUser int64
+	if err := database.pool.QueryRow(ctx,
+		`INSERT INTO users (phone, name) VALUES ($1, '迁移重复通知用户') RETURNING id`,
+		"1"+randomDigits(t, 10)).Scan(&dupUser); err != nil {
+		t.Fatalf("seed duplicate notification user: %v", err)
+	}
+	if err := database.pool.QueryRow(ctx,
+		`INSERT INTO users (phone, name) VALUES ($1, '迁移另一通知用户') RETURNING id`,
+		"1"+randomDigits(t, 10)).Scan(&otherUser); err != nil {
+		t.Fatalf("seed other notification user: %v", err)
+	}
+	if _, err := database.pool.Exec(ctx, `
+		INSERT INTO notifications (user_id, kind, title, payload) VALUES
+		  ($1, 'like', '最早重复项', '{"event_key":"dup:1"}'::jsonb),
+		  ($1, 'like', '较晚重复项', '{"event_key":"dup:1"}'::jsonb),
+		  ($1, 'like', '无key行一', '{}'::jsonb),
+		  ($1, 'like', '无key行二', '{}'::jsonb),
+		  ($2, 'like', '另一用户同key', '{"event_key":"dup:1"}'::jsonb)`,
+		dupUser, otherUser); err != nil {
+		t.Fatalf("seed duplicate notifications: %v", err)
+	}
+
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	if err := database.Migrate(ctx, logger); err != nil {
 		t.Fatalf("migrate v5 database: %v", err)
@@ -151,6 +225,9 @@ func TestIntegrationMigrationUpgradeFromV5(t *testing.T) {
 	}
 	if got := migrationRecordName(t, ctx, database, 7); got != "id_card_hash" {
 		t.Fatalf("migration 7 name = %q", got)
+	}
+	if got := migrationRecordName(t, ctx, database, 17); got != "data_consistency_guards" {
+		t.Fatalf("migration 17 name = %q", got)
 	}
 
 	exists, nullable := migrationColumnNullable(t, ctx, database,
@@ -183,6 +260,148 @@ func TestIntegrationMigrationUpgradeFromV5(t *testing.T) {
 	}
 	if primaryKey != "week,user_id,position" {
 		t.Fatalf("weekly_recommendations primary key = %q", primaryKey)
+	}
+
+	// 0007: id_card_hash 唯一部分索引。
+	if exists, unique := migrationIndexMeta(t, ctx, database, "users_id_card_hash_uidx"); !exists || !unique {
+		t.Fatalf("users_id_card_hash_uidx exists=%v unique=%v", exists, unique)
+	}
+
+	// 0008–0010: 性能索引。
+	for _, name := range []string{
+		"likes_initiator_status_idx", "notifications_unread_idx", "users_card_pool_idx",
+		"praises_active_initiator_idx", "praises_active_target_week_idx",
+		"messages_target_active_idx", "signups_user_activity_idx",
+		"notifications_user_created_id_idx",
+		"profile_photos_media_idx", "likes_target_initiator_idx",
+		"signups_activity_user_idx", "messages_author_target_idx",
+	} {
+		if exists, _ := migrationIndexMeta(t, ctx, database, name); !exists {
+			t.Fatalf("migration 0008-0010 index %s missing", name)
+		}
+	}
+
+	// 0011: 照片每日配额表。
+	if !migrationTableExists(t, ctx, database, "photo_upload_daily") {
+		t.Fatal("photo_upload_daily missing after upgrade")
+	}
+	for _, col := range []string{"user_id", "day", "used"} {
+		if exists, _ := migrationColumnNullable(t, ctx, database, "photo_upload_daily", col); !exists {
+			t.Fatalf("photo_upload_daily.%s missing", col)
+		}
+	}
+
+	// 0012: 站点公开资产表。
+	if !migrationTableExists(t, ctx, database, "site_assets") {
+		t.Fatal("site_assets missing after upgrade")
+	}
+	for _, col := range []string{"key", "content_type", "byte_size", "data", "etag"} {
+		if exists, _ := migrationColumnNullable(t, ctx, database, "site_assets", col); !exists {
+			t.Fatalf("site_assets.%s missing", col)
+		}
+	}
+
+	// 0013: 消息中心/广播表、列与索引。
+	if exists, _ := migrationColumnNullable(t, ctx, database, "notifications", "cleared_at"); !exists {
+		t.Fatal("notifications.cleared_at missing after upgrade")
+	}
+	for _, table := range []string{"message_reads", "broadcasts"} {
+		if !migrationTableExists(t, ctx, database, table) {
+			t.Fatalf("%s missing after upgrade", table)
+		}
+	}
+	for _, col := range []string{"user_id", "message_id", "read_at"} {
+		if exists, _ := migrationColumnNullable(t, ctx, database, "message_reads", col); !exists {
+			t.Fatalf("message_reads.%s missing", col)
+		}
+	}
+	for _, name := range []string{
+		"notifications_user_feed_idx", "message_reads_message_idx",
+		"messages_reply_to_idx", "broadcasts_media_idx", "broadcasts_created_idx",
+	} {
+		if exists, _ := migrationIndexMeta(t, ctx, database, name); !exists {
+			t.Fatalf("migration 0013 index %s missing", name)
+		}
+	}
+
+	// 0014: 隐私同意列。
+	for _, col := range []string{"privacy_consent_at", "privacy_consent_version"} {
+		if exists, _ := migrationColumnNullable(t, ctx, database, "users", col); !exists {
+			t.Fatalf("users.%s missing after upgrade", col)
+		}
+	}
+
+	// 0015: PII 轮换标记表。
+	if !migrationTableExists(t, ctx, database, "pii_rotation") {
+		t.Fatal("pii_rotation missing after upgrade")
+	}
+
+	// 0016: 人脸裁切边距列。
+	for _, col := range []string{
+		"face_margin_top", "face_margin_bottom", "face_margin_left", "face_margin_right",
+	} {
+		if exists, _ := migrationColumnNullable(t, ctx, database, "profile_photos", col); !exists {
+			t.Fatalf("profile_photos.%s missing after upgrade", col)
+		}
+	}
+
+	// 0017: event_key 去重清理 + 唯一索引；活动容量 NOT VALID CHECK。
+	var dupCount int
+	var dupTitle string
+	if err := database.pool.QueryRow(ctx,
+		`SELECT count(*), COALESCE(min(title), '') FROM notifications
+		  WHERE user_id = $1 AND payload->>'event_key' = 'dup:1'`, dupUser).
+		Scan(&dupCount, &dupTitle); err != nil {
+		t.Fatal(err)
+	}
+	if dupCount != 1 || dupTitle != "最早重复项" {
+		t.Fatalf("duplicate event_key cleanup count=%d title=%q, want 1/最早重复项", dupCount, dupTitle)
+	}
+	var noKeyCount int
+	if err := database.pool.QueryRow(ctx,
+		`SELECT count(*) FROM notifications
+		  WHERE user_id = $1 AND NOT (payload ? 'event_key')`, dupUser).Scan(&noKeyCount); err != nil {
+		t.Fatal(err)
+	}
+	if noKeyCount != 2 {
+		t.Fatalf("notifications without event_key = %d, want 2", noKeyCount)
+	}
+	if exists, unique := migrationIndexMeta(t, ctx, database, "notifications_user_event_key_uidx"); !exists || !unique {
+		t.Fatalf("notifications_user_event_key_uidx exists=%v unique=%v", exists, unique)
+	}
+	var eventKeyIndexDef string
+	if err := database.pool.QueryRow(ctx,
+		`SELECT indexdef FROM pg_indexes
+		  WHERE schemaname = 'public' AND indexname = 'notifications_user_event_key_uidx'`).
+		Scan(&eventKeyIndexDef); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(eventKeyIndexDef, "event_key") || !strings.Contains(eventKeyIndexDef, "UNIQUE") {
+		t.Fatalf("unexpected event_key index definition: %s", eventKeyIndexDef)
+	}
+	if _, err := database.pool.Exec(ctx,
+		`INSERT INTO notifications (user_id, kind, title, payload)
+		 VALUES ($1, 'like', '迁移后重复', '{"event_key":"dup:1"}'::jsonb)`, dupUser); err == nil {
+		t.Fatal("duplicate event_key insert succeeded after unique index")
+	} else {
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || pgErr.Code != "23505" {
+			t.Fatalf("duplicate event_key insert err = %v, want 23505", err)
+		}
+	}
+	if exists, validated := migrationConstraintValidated(t, ctx, database,
+		"activities", "activities_signup_capacity_check"); !exists || validated {
+		t.Fatalf("activities_signup_capacity_check exists=%v validated=%v, want exists/NOT VALID", exists, validated)
+	}
+	if _, err := database.pool.Exec(ctx,
+		`INSERT INTO activities (activity_no, name, max_signup, current_signup)
+		 VALUES ($1, '容量约束测试', 1, 2)`, "A-CHK-"+randomDigits(t, 8)); err == nil {
+		t.Fatal("activities capacity constraint accepted current_signup > max_signup")
+	} else {
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || pgErr.Code != "23514" {
+			t.Fatalf("activities capacity constraint err = %v, want 23514", err)
+		}
 	}
 
 	// A second run is a no-op and must not rewrite history.

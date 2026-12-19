@@ -556,6 +556,18 @@ func (d *DB) CancelSignup(ctx context.Context, userID int64, ref string) (Signup
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	// 与 RedeemPoints 相同的加锁顺序（用户 → 活动），因为退穗在同一事务内还要
+	// 锁 points_ledger/points_redemptions；反过来会在并发兑换时形成死锁。
+	var lockedUserID int64
+	err = tx.QueryRow(ctx, `SELECT id FROM users WHERE id = $1 FOR UPDATE`, userID).
+		Scan(&lockedUserID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return SignupCancelResult{}, ErrNotSignedUp
+	}
+	if err != nil {
+		return SignupCancelResult{}, fmt.Errorf("db: lock cancel user: %w", err)
+	}
+
 	text, numeric := activityRefQueryArgs(ref)
 	var activityID int64
 	var activityNo, status string
@@ -611,26 +623,24 @@ func (d *DB) CancelSignup(ctx context.Context, userID int64, ref string) (Signup
 		  WHERE id = $1`, activityID, ActivityStatusFull, ActivityStatusOpen); err != nil {
 		return SignupCancelResult{}, fmt.Errorf("db: update activity after cancel: %w", err)
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return SignupCancelResult{}, fmt.Errorf("db: commit cancel: %w", err)
-	}
 
-	// The signup is already cancelled: a points failure must not make the user
-	// think the cancellation failed. The priority order is looked up by
-	// activity and stays refundable on a later retry.
+	// 退穗与取消报名在同一事务内完成：任何一个失败都整笔回滚，避免留下
+	// 「已取消但优先名额未退」且重试只会得到 ErrAlreadyCancelled 的状态。
 	result := SignupCancelResult{Signup: s}
 	var hoursToStart *float64
 	if startAt != nil {
 		hours := startAt.Sub(time.Now()).Hours()
 		hoursToStart = &hours
 	}
-	order, refundErr := d.CancelPriorityOnSignupCancel(ctx, userID, activityNo, hoursToStart, "")
-	if refundErr != nil {
-		result.RefundErr = refundErr
-		return result, nil
+	order, err := cancelPriorityOnSignupCancelTx(ctx, tx, userID, activityNo, hoursToStart, "")
+	if err != nil {
+		return SignupCancelResult{}, fmt.Errorf("db: refund priority on signup cancel: %w", err)
 	}
 	if order != nil && order.Refunded {
 		result.RefundPoints = order.Points
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return SignupCancelResult{}, fmt.Errorf("db: commit cancel: %w", err)
 	}
 	return result, nil
 }

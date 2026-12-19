@@ -246,10 +246,13 @@ func TestIntegrationAdminErrorPages(t *testing.T) {
 	if resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("missing user status = %d", resp.StatusCode)
 	}
-	for _, want := range []string{`class="admin-topbar"`, "返回管理台", "重新登录", "找不到用户"} {
+	for _, want := range []string{`class="admin-topbar"`, "返回管理台", "找不到用户"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("admin 404 missing %q: %s", want, body)
 		}
+	}
+	if strings.Contains(body, "重新登录") {
+		t.Fatal("404 admin error page should not show the re-login link")
 	}
 	if strings.Contains(body, "回到首页") {
 		t.Fatal("admin 404 still renders the user-facing error page")
@@ -278,18 +281,38 @@ func TestIntegrationAdminErrorPages(t *testing.T) {
 			t.Fatalf("expired session page missing %q", want)
 		}
 	}
-	// A visitor with no session at all keeps the login redirect (CLI/tests).
+	// Missing cookie inside the iframe must also render the admin shell with a
+	// top-level re-login link instead of redirecting to /?login=1 (blocked by
+	// frame-ancestors 'none' -> blank iframe).
 	resp = anon.getWithHeaders("/admin/users", iframe)
-	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("anonymous iframe status = %d, want 303 to login", resp.StatusCode)
+	body = readBody(t, resp)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("anonymous iframe status = %d, want 401 admin error page", resp.StatusCode)
+	}
+	for _, want := range []string{`class="admin-topbar"`, "需要登录", "重新登录", `target="_top"`, "请先登录后再打开管理台。"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("anonymous iframe error page missing %q: %s", want, body)
+		}
+	}
+	if resp.Header.Get("Location") != "" {
+		t.Fatalf("anonymous iframe unexpectedly redirected to %q", resp.Header.Get("Location"))
+	}
+	// 顶层 document 仍 303 到 SPA（由 adminHTMLRoute 在鉴权前处理）。
+	topResp := anon.getWithHeaders("/admin/users", map[string]string{"Sec-Fetch-Dest": "document"})
+	if topResp.StatusCode != http.StatusSeeOther || topResp.Header.Get("Location") != "/?admin=1" {
+		t.Fatalf("top-level admin status=%d location=%q", topResp.StatusCode, topResp.Header.Get("Location"))
 	}
 
-	// Permission failures and CSRF failures also stay inside the admin shell.
+	// Permission failures and CSRF failures also stay inside the admin shell
+	// without offering re-login (Relogin only for 401).
 	reviewerClient := adminSessionClient(t, database, server, reviewer)
 	resp = reviewerClient.getWithHeaders("/admin/roles", iframe)
 	body = readBody(t, resp)
 	if resp.StatusCode != http.StatusForbidden || !strings.Contains(body, `class="admin-topbar"`) {
 		t.Fatalf("permission error status=%d body=%s", resp.StatusCode, body)
+	}
+	if strings.Contains(body, "重新登录") {
+		t.Fatal("403 admin error page should not show the re-login link")
 	}
 	resp = client.postForm("/admin/users/"+strconv.FormatInt(reviewer.ID, 10)+"/approve", url.Values{})
 	body = readBody(t, resp)
@@ -397,11 +420,14 @@ func TestIntegrationPhoneChangeRequiresPassword(t *testing.T) {
 		t.Fatalf("phone after formatted update = %q, want %q", reloaded.Phone, newPhone)
 	}
 
-	// Another account's phone: 409 with a stable code.
+	// Another account's phone: 409 with the same generic conflict copy/code as
+	// duplicate ID cards (no field enumeration).
 	resp = profileJSONRequest(t, ownerClient, http.MethodPut, "/legacy/api/profile", csrf,
 		map[string]any{"手机号": other.Phone, "current_password": password})
 	body = readBody(t, resp)
-	if resp.StatusCode != http.StatusConflict || !strings.Contains(body, "phone_taken") {
+	if resp.StatusCode != http.StatusConflict || !strings.Contains(body, accountConflictCode) ||
+		!strings.Contains(body, "提交的信息与已有账号冲突") ||
+		strings.Contains(body, "phone_taken") || strings.Contains(body, "手机号码已被其他账号使用") {
 		t.Fatalf("duplicate phone status=%d body=%s", resp.StatusCode, body)
 	}
 }

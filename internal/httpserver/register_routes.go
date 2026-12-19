@@ -25,6 +25,14 @@ var (
 	registerPhoneLimiter = auth.NewLimiter(5, 15*time.Minute)
 )
 
+// accountConflictMessage / accountConflictCode deliberately do not reveal
+// whether the phone or the ID card matched an existing account (registration
+// and profile enumeration protection). HTTP 409 semantics are unchanged.
+const (
+	accountConflictCode    = "account_conflict"
+	accountConflictMessage = "提交的信息与已有账号冲突，请检查后重试；如有疑问请联系小天使。"
+)
+
 func init() { registerModule(registerRegistration) }
 
 func registerRegistration(a *App, mux *http.ServeMux) {
@@ -147,7 +155,7 @@ func (a *App) handleRegisterSubmit(w http.ResponseWriter, r *http.Request) {
 
 	ctx := r.Context()
 	if _, err := a.db.GetUserByPhone(ctx, input.Phone); err == nil {
-		a.renderRegister(w, r, http.StatusConflict, values, "此手机号码已注册，请直接登录或联系小天使。")
+		a.renderRegister(w, r, http.StatusConflict, values, accountConflictMessage)
 		return
 	} else if !errors.Is(err, db.ErrNotFound) {
 		a.logger(r).Error("registration duplicate check failed", "error", err)
@@ -284,10 +292,10 @@ func (a *App) handleRegisterSubmit(w http.ResponseWriter, r *http.Request) {
 		a.renderRegister(w, r, http.StatusTooManyRequests, values, a.photoQuotaMessage())
 		return
 	case errors.Is(err, db.ErrPhoneConflict):
-		a.renderRegister(w, r, http.StatusConflict, values, "此手机号码已注册，请直接登录或联系小天使。")
+		a.renderRegister(w, r, http.StatusConflict, values, accountConflictMessage)
 		return
 	case errors.Is(err, db.ErrIDCardConflict):
-		a.renderRegister(w, r, http.StatusConflict, values, "此身份证号已被其他账号使用，请勿重复注册。")
+		a.renderRegister(w, r, http.StatusConflict, values, accountConflictMessage)
 		return
 	case errors.Is(err, db.ErrConflict):
 		a.renderRegister(w, r, http.StatusConflict, values, "资料与现有账号冲突，请联系小天使。")
@@ -676,7 +684,7 @@ func (a *App) handleRegisterDone(w http.ResponseWriter, r *http.Request) {
 func registrationGateApplies(path string) bool {
 	switch path {
 	case "/welcome", "/register", "/register/done", "/register/regions", "/login", "/logout",
-		"/activate", "/password", "/healthz", "/favicon.ico", "/angel-qr":
+		"/activate", "/password", "/healthz", "/readyz", "/favicon.ico", "/robots.txt", "/angel-qr":
 		return false
 	}
 	if strings.HasPrefix(path, "/static/") || strings.HasPrefix(path, "/media/") {

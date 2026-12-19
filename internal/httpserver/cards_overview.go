@@ -97,7 +97,7 @@ func (a *App) handleLegacyCardsOverview(w http.ResponseWriter, r *http.Request) 
 		legacyServerError(a, w, r, err, "legacy cards overview viewer failed")
 		return
 	}
-	if a.legacyViewRole(r) == "observer" {
+	if a.legacyViewRole(r.Context(), user.ID, r) == "observer" {
 		viewer.AccountKind = "observer"
 		viewer.AccountStatus = "observer"
 	}

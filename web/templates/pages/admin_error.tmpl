@@ -5,7 +5,7 @@
   <div class="admin-page-head-main">
     <p class="admin-eyebrow">管理台</p>
     <h1 class="admin-page-title">{{.Title}}</h1>
-    <p class="admin-subtitle">{{.Error}}</p>
+    <p class="admin-subtitle">{{if .Data.Relogin}}登录状态已失效，请重新登录后再继续。{{else}}操作未能完成，请返回管理台或稍后再试。{{end}}</p>
   </div>
 </section>
 
@@ -16,7 +16,7 @@
     <p>{{.Error}}</p>
     <div class="admin-error-actions">
       <a class="button primary" href="/admin">返回管理台</a>
-      <a class="button" href="/?login=1&amp;next=%2F%3Fadmin%3D1" target="_top" rel="noopener">重新登录</a>
+      {{if .Data.Relogin}}<a class="button" href="/?login=1&amp;next=%2F%3Fadmin%3D1" target="_top" rel="noopener">重新登录</a>{{end}}
     </div>
   </div>
 </section>

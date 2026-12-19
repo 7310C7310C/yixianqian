@@ -194,7 +194,7 @@
 <div id="app" v-cloak>
 <!-- 新版本提示：只提示不自动刷新，用户点击才更新（避免操作中闪整页进度条） -->
 <div v-if="updateReady && !nativeAdmin" class="update-bar" role="status" aria-live="polite">
-  <span class="update-bar-text" @click="applyUpdate">有新版本，点此更新</span>
+  <span class="update-bar-text" role="button" tabindex="0" @click="applyUpdate" @keydown.enter.prevent="applyUpdate" @keydown.space.prevent="applyUpdate">有新版本，点此更新</span>
   <button type="button" class="update-bar-close" aria-label="稍后更新" @click="dismissUpdatePrompt">×</button>
 </div>
 <!-- 登录中 -->
@@ -241,16 +241,16 @@
   </template>
 </div>
 <!-- 启动加载失败 -->
-<div v-else-if="bootError" class="boot-error-page">
+<div v-else-if="bootError" class="boot-error-page" role="alert">
   <div class="login-logo">💔</div>
   <div class="login-title">加载失败</div>
   <div class="login-desc">{{ bootError }}<br><span v-if="!bootError.includes('网络')">请检查网络后重试</span></div>
   <van-button type="primary" color="#ff6b81" style="width:86%;max-width:340px;" @click="retryBoot">重试</van-button>
 </div>
 <!-- 未登录 -->
-<div v-else-if="!user && !gateMessage" class="login-page">
-  <div class="login-logo">💕</div>
-  <div class="login-title">一线牵</div>
+<div v-else-if="!user && !gateMessage" class="login-page" role="dialog" aria-modal="true" aria-labelledby="login-title">
+  <div class="login-logo" aria-hidden="true">💕</div>
+  <div class="login-title" id="login-title">一线牵</div>
   <div class="login-desc">真实、纯粹的交友平台<br>请使用手机号与密码登录</div>
   <div v-if="loginError && !showPersonalGuide" style="color:#ee0a24;font-size:13px;margin-bottom:12px;padding:0 20px;">{{ loginErrorMessage || '登录失败，请重试' }}</div>
 
@@ -262,15 +262,15 @@
     <div style="background:#ffffff;border:1px solid #e4e3dd;border-radius:12px;padding:14px;margin-top:10px;box-sizing:border-box;">
       <div style="font-size:13px;color:#1a1b1c;margin-bottom:10px;">💡 花 1 分钟免费创建（团队可只有你）：</div>
       <div style="display:flex;gap:10px;align-items:flex-start;margin-bottom:10px;">
-        <span style="flex:0 0 22px;width:22px;height:22px;border-radius:50%;background:#ff6b81;color:#fff;font-size:12px;display:flex;align-items:center;justify-content:center;box-sizing:border-box;">1</span>
+        <span style="flex:0 0 22px;width:22px;height:22px;border-radius:50%;background:var(--yxq-brand-solid);color:#fff;font-size:12px;display:flex;align-items:center;justify-content:center;box-sizing:border-box;">1</span>
         <span style="font-size:12.5px;color:#374151;line-height:1.6;">点左上角「头像」，选「登录更多账号 / 创建新账号」</span>
       </div>
       <div style="display:flex;gap:10px;align-items:flex-start;margin-bottom:10px;">
-        <span style="flex:0 0 22px;width:22px;height:22px;border-radius:50%;background:#ff6b81;color:#fff;font-size:12px;display:flex;align-items:center;justify-content:center;box-sizing:border-box;">2</span>
+        <span style="flex:0 0 22px;width:22px;height:22px;border-radius:50%;background:var(--yxq-brand-solid);color:#fff;font-size:12px;display:flex;align-items:center;justify-content:center;box-sizing:border-box;">2</span>
         <span style="font-size:12.5px;color:#374151;line-height:1.6;">选择「创建企业 / 团队」，按提示完成，团队里只有你也行</span>
       </div>
       <div style="display:flex;gap:10px;align-items:flex-start;">
-        <span style="flex:0 0 22px;width:22px;height:22px;border-radius:50%;background:#ff6b81;color:#fff;font-size:12px;display:flex;align-items:center;justify-content:center;box-sizing:border-box;">3</span>
+        <span style="flex:0 0 22px;width:22px;height:22px;border-radius:50%;background:var(--yxq-brand-solid);color:#fff;font-size:12px;display:flex;align-items:center;justify-content:center;box-sizing:border-box;">3</span>
         <span style="font-size:12.5px;color:#374151;line-height:1.6;">切到新团队身份，重新点机器人里的链接进入</span>
       </div>
     </div>
@@ -279,9 +279,9 @@
   <van-button type="primary" color="#ff6b81" style="width:86%;max-width:340px;box-sizing:border-box;" @click="retryLogin" v-if="loginError">{{ showPersonalGuide ? '我已创建团队，重新进入' : '重新登录' }}</van-button>
 </div>
 <!-- 账号状态门禁（待审核/已退出） -->
-<div v-else-if="gateMessage" class="login-page">
-  <div class="login-logo">{{ gateIcon }}</div>
-  <div class="login-title">{{ gateTitle }}</div>
+<div v-else-if="gateMessage" class="login-page" role="dialog" aria-modal="true" aria-labelledby="gate-page-title">
+  <div class="login-logo" aria-hidden="true">{{ gateIcon }}</div>
+  <div class="login-title" id="gate-page-title">{{ gateTitle }}</div>
   <div class="login-desc">{{ gateMessage }}<br>如有疑问请联系管理员</div>
   <van-button plain type="primary" color="#969799" style="margin-top:16px;" @click="retryGate">刷新重试</van-button>
 </div>
@@ -321,7 +321,7 @@
         <div v-for="(c, i) in g.items" :key="i" class="admin-help-item">{{ c }}</div>
       </template>
     </div>
-    <div class="admin-help-close" @click="showAdminHelp = false">关闭</div>
+    <div class="admin-help-close" role="button" tabindex="0" @click="showAdminHelp = false" @keydown.enter.prevent="showAdminHelp = false" @keydown.space.prevent="showAdminHelp = false">关闭</div>
   </div>
 </van-popup>
 <!-- ========== 报名名单弹层 ========== -->
@@ -330,7 +330,7 @@
     <div class="sheet-title">报名名单（{{ signupList.length }}）</div>
     <van-empty v-if="loadingSignups" description="加载中..." image-size="50"></van-empty>
     <van-empty v-else-if="!signupList.length" description="暂无报名" image-size="50"></van-empty>
-    <div v-else v-for="s in signupList" :key="s.openid" class="signup-sheet-item" @click="openUserDetail(s.openid)">
+    <div v-else v-for="s in signupList" :key="s.openid" class="signup-sheet-item" role="button" tabindex="0" :aria-label="'查看' + (s.real_name || s.nickname) + '的资料'" @click="openUserDetail(s.openid)" @keydown.enter.prevent="openUserDetail(s.openid)" @keydown.space.prevent="openUserDetail(s.openid)">
       <div class="signup-sheet-avatar">
         <img v-if="s.photo" :src="s.photo" alt="" @error="retryImg($event, 2, ()=>{s.photo=''})" loading="lazy" decoding="async">
         <template v-else>{{ s.gender==='男性' ? '👨' : '👩' }}</template>
@@ -343,11 +343,11 @@
   </div>
 </van-popup>
 <!-- ========== 用户自助现场签到弹层 ========== -->
-<van-popup v-model:show="signinDialogShow" position="bottom" round
+<van-popup v-model:show="signinDialogShow" position="bottom" round aria-label="现场签到"
   :close-on-click-overlay="!signinSubmitting" @click-overlay="closeSigninDialog">
   <div class="signin-dialog-body">
     <div class="ga-start-head">现场签到
-      <van-icon name="cross" color="#c8c9cc" @click="closeSigninDialog" />
+      <van-icon name="cross" color="#c8c9cc" role="button" tabindex="0" aria-label="关闭签到弹层" @click="closeSigninDialog" @keydown.enter.prevent="closeSigninDialog" @keydown.space.prevent="closeSigninDialog" />
     </div>
     <div class="signin-dialog-desc">请输入现场公布的签到码</div>
     <van-field v-model="signinCode" type="digit" maxlength="4" :border="false"
@@ -358,21 +358,21 @@
   </div>
 </van-popup>
 <!-- ========== 报名缴费弹窗 ========== -->
-<van-popup v-model:show="showPayDialog" round :close-on-click-overlay="false" style="width:86%; max-width:340px;">
+<van-popup v-model:show="showPayDialog" round :close-on-click-overlay="false" style="width:86%; max-width:340px;" role="dialog" aria-modal="true" aria-labelledby="pay-dialog-title">
   <div style="padding:22px 20px 18px; text-align:center;">
-    <div class="pay-dialog-title">微信缴费</div>
+    <div class="pay-dialog-title" id="pay-dialog-title">微信缴费</div>
     <div style="margin:10px 0 4px; font-size:15px; color:#ff4d6a; font-weight:600;">费用：{{ currentActivity && currentActivity.fee > 0 ? currentActivity.fee + '元' : '免费' }}</div>
-    <div style="font-size:12.5px; color:#969799; line-height:1.6; margin-bottom:10px;">请长按下方二维码保存到相册，用微信扫码完成缴费<br>缴费后点击「我已完成缴费」即报名成功</div>
-    <img src="pay-qr.jpg?v=2" alt="微信缴费二维码" style="width:220px; max-width:74%; border-radius:10px; border:1px solid #f0f0f0;">
+    <div style="font-size:12.5px; color:var(--yxq-muted-ink); line-height:1.6; margin-bottom:10px;">请长按下方二维码保存到相册，用微信扫码完成缴费<br>缴费后点击「我已完成缴费」即报名成功</div>
+    <img src="pay-qr.jpg?v=2" alt="微信缴费二维码" style="width:220px; max-width:74%; border-radius:10px; border:1px solid #f0f0f0;" @error="retryImg($event, 2, ()=>{ $event.target.style.visibility='hidden' })">
     <van-button type="primary" color="#ff6b81" block round style="margin-top:16px;" :loading="actionLoading" @click="confirmPay()">我已完成缴费</van-button>
-    <div style="margin-top:10px; font-size:13px; color:#969799;" @click="showPayDialog=false">取消</div>
+    <div style="margin-top:10px; font-size:13px; color:var(--yxq-muted-ink);" role="button" tabindex="0" @click="showPayDialog=false" @keydown.enter.prevent="showPayDialog=false" @keydown.space.prevent="showPayDialog=false">取消</div>
   </div>
 </van-popup>
 <!-- 修改手机号：登录账号变更需验证当前密码（后端 password_required/password_invalid/...） -->
-<div v-if="showPhonePasswordDialog" class="phone-pw-mask" @click.self="cancelPhonePassword">
+<div v-if="showPhonePasswordDialog" id="phone-pw-dialog" class="phone-pw-mask" role="dialog" aria-modal="true" aria-labelledby="phone-pw-title" @click.self="cancelPhonePassword">
   <div class="modal-card" style="max-width:340px;">
     <div style="padding:22px 18px 12px;">
-      <div class="modal-title">验证当前密码</div>
+      <div class="modal-title" id="phone-pw-title">验证当前密码</div>
       <div class="modal-body" style="line-height:1.6;">手机号也是登录账号。修改后请用新号码登录，因此需要先验证当前密码。</div>
       <div style="margin-top:14px; border:1px solid #ebedf0; border-radius:8px; overflow:hidden;">
         <van-field v-model="phonePassword" type="password" placeholder="请输入当前密码" :border="false" autocomplete="current-password" @keyup.enter="confirmPhonePassword" />
@@ -380,21 +380,21 @@
       <div v-if="phonePasswordError" class="pw-error" style="margin:10px 0 0;" role="alert">{{ phonePasswordError }}</div>
     </div>
     <div class="modal-divider" style="display:flex;">
-      <div class="modal-action modal-action-muted" style="flex:1;" @click="cancelPhonePassword">取消</div>
-      <div class="modal-action modal-action-primary" style="flex:1; border-left:1px solid #ebedf0;" :class="{disabled: phonePasswordBusy}" @click="confirmPhonePassword">{{ phonePasswordBusy ? '验证中…' : '确认修改' }}</div>
+      <div class="modal-action modal-action-muted" role="button" tabindex="0" style="flex:1;" @click="cancelPhonePassword" @keydown.enter.prevent="cancelPhonePassword" @keydown.space.prevent="cancelPhonePassword">取消</div>
+      <div class="modal-action modal-action-primary" role="button" tabindex="0" style="flex:1; border-left:1px solid #ebedf0;" :class="{disabled: phonePasswordBusy}" :aria-disabled="phonePasswordBusy ? 'true' : 'false'" @click="confirmPhonePassword" @keydown.enter.prevent="confirmPhonePassword" @keydown.space.prevent="confirmPhonePassword">{{ phonePasswordBusy ? '验证中…' : '确认修改' }}</div>
     </div>
   </div>
 </div>
 <!-- 未保存离开提示（守卫注册表全站共用：profile_edit / group_select / 各可编辑浮层） -->
-<div v-if="showUnsavedConfirm" style="position:fixed; top:0; left:0; right:0; bottom:0; z-index:9998; background:rgba(0,0,0,0.6); display:flex; align-items:center; justify-content:center; padding:24px; box-sizing:border-box;">
+<div v-if="showUnsavedConfirm" id="unsaved-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="unsaved-confirm-title" style="position:fixed; top:0; left:0; right:0; bottom:0; z-index:9998; background:rgba(0,0,0,0.6); display:flex; align-items:center; justify-content:center; padding:24px; box-sizing:border-box;">
   <div class="modal-card" style="max-width:320px;">
     <div style="padding:22px 16px 14px; text-align:center;">
-      <div class="modal-title">提示</div>
+      <div class="modal-title" id="unsaved-confirm-title">提示</div>
       <div class="modal-body">{{ unsavedConfirmBody }}</div>
     </div>
     <div class="modal-divider">
-      <div class="modal-action modal-divider" @click="discardLeaveConfirm">放弃</div>
-      <div class="modal-action modal-action-muted modal-divider" @click="cancelLeaveConfirm">继续编辑</div>
+      <div class="modal-action modal-divider" role="button" tabindex="0" @click="discardLeaveConfirm" @keydown.enter.prevent="discardLeaveConfirm" @keydown.space.prevent="discardLeaveConfirm">放弃</div>
+      <div class="modal-action modal-action-muted modal-divider" role="button" tabindex="0" data-autofocus @click="cancelLeaveConfirm" @keydown.enter.prevent="cancelLeaveConfirm" @keydown.space.prevent="cancelLeaveConfirm">继续编辑</div>
     </div>
   </div>
 </div>
@@ -403,44 +403,50 @@
   <van-loading color="#fff" size="24px" text-color="#fff" vertical>{{ pageBusyText }}</van-loading>
 </div>
 <!-- 身份证有误全屏强制提示 -->
-<div v-if="showIdInvalidDialog" style="position:fixed; top:0; left:0; right:0; bottom:0; z-index:9999; background:rgba(0,0,0,0.85); display:flex; align-items:center; justify-content:center; padding:24px; box-sizing:border-box;">
+<div v-if="showIdInvalidDialog" id="id-invalid-dialog" role="dialog" aria-modal="true" aria-labelledby="id-invalid-title" style="position:fixed; top:0; left:0; right:0; bottom:0; z-index:9999; background:rgba(0,0,0,0.85); display:flex; align-items:center; justify-content:center; padding:24px; box-sizing:border-box;">
   <div class="modal-card" style="max-width:340px;">
     <div style="padding:24px 18px 16px; text-align:center;">
-      <div style="font-size:44px; margin-bottom:10px;">⚠️</div>
-      <div class="modal-title" style="font-size:17px;">身份证信息有误</div>
+      <div style="font-size:44px; margin-bottom:10px;" aria-hidden="true">⚠️</div>
+      <div class="modal-title" id="id-invalid-title" style="font-size:17px;">身份证信息有误</div>
       <div class="modal-body" style="line-height:1.7;">身份证信息缺失或填写有误，请先前往「修改资料」修正，否则无法继续使用</div>
-      <div style="font-size:14px; color:#ff6b81; margin-top:12px; font-weight:600;">{{ idInvalidCountdown }}秒后自动跳转</div>
+      <div v-if="gateProfileLoading" style="font-size:14px; color:var(--yxq-brand-text); margin-top:12px; font-weight:600;" role="status">正在加载资料…</div>
+      <div v-else-if="gateProfileError" style="font-size:14px; color:#ee0a24; margin-top:12px; font-weight:600;" role="alert">{{ gateProfileError }}</div>
+      <div v-else style="font-size:14px; color:var(--yxq-brand-text); margin-top:12px; font-weight:600;">{{ idInvalidCountdown }}秒后自动跳转</div>
     </div>
     <div class="modal-divider">
-      <div class="modal-action modal-action-primary" @click="goIdInvalidNow">立即去修改</div>
+      <div class="modal-action modal-action-primary" role="button" tabindex="0" :aria-disabled="gateProfileLoading ? 'true' : 'false'" @click="goIdInvalidNow" @keydown.enter.prevent="goIdInvalidNow" @keydown.space.prevent="goIdInvalidNow">立即去修改</div>
     </div>
   </div>
 </div>
 <!-- 城市信息需更新（数据集外的旧值） -->
-<div v-if="showRegionInvalidDialog" style="position:fixed; top:0; left:0; right:0; bottom:0; z-index:9997; background:rgba(0,0,0,0.85); display:flex; align-items:center; justify-content:center; padding:24px; box-sizing:border-box;">
+<div v-if="showRegionInvalidDialog" id="region-invalid-dialog" role="dialog" aria-modal="true" aria-labelledby="region-invalid-title" style="position:fixed; top:0; left:0; right:0; bottom:0; z-index:9997; background:rgba(0,0,0,0.85); display:flex; align-items:center; justify-content:center; padding:24px; box-sizing:border-box;">
   <div class="modal-card" style="max-width:340px;">
     <div style="padding:24px 18px 16px; text-align:center;">
-      <div style="font-size:44px; margin-bottom:10px;">🏙️</div>
-      <div class="modal-title" style="font-size:17px;">城市信息需要更新</div>
+      <div style="font-size:44px; margin-bottom:10px;" aria-hidden="true">🏙️</div>
+      <div class="modal-title" id="region-invalid-title" style="font-size:17px;">城市信息需要更新</div>
       <div class="modal-body" style="line-height:1.7;">现居城市、家乡或教会所在地为空或不在支持列表，请重新选择，否则无法继续使用</div>
-      <div style="font-size:14px; color:#ff6b81; margin-top:12px; font-weight:600;">{{ regionInvalidCountdown }}秒后自动跳转</div>
+      <div v-if="gateProfileLoading" style="font-size:14px; color:var(--yxq-brand-text); margin-top:12px; font-weight:600;" role="status">正在加载资料…</div>
+      <div v-else-if="gateProfileError" style="font-size:14px; color:#ee0a24; margin-top:12px; font-weight:600;" role="alert">{{ gateProfileError }}</div>
+      <div v-else style="font-size:14px; color:var(--yxq-brand-text); margin-top:12px; font-weight:600;">{{ regionInvalidCountdown }}秒后自动跳转</div>
     </div>
     <div class="modal-divider">
-      <div class="modal-action modal-action-primary" @click="goRegionInvalidNow">立即去修改</div>
+      <div class="modal-action modal-action-primary" role="button" tabindex="0" :aria-disabled="gateProfileLoading ? 'true' : 'false'" @click="goRegionInvalidNow" @keydown.enter.prevent="goRegionInvalidNow" @keydown.space.prevent="goRegionInvalidNow">立即去修改</div>
     </div>
   </div>
 </div>
 <!-- 无含人脸照片全屏强制提示 -->
-<div v-if="showFaceInvalidDialog" style="position:fixed; top:0; left:0; right:0; bottom:0; z-index:9998; background:rgba(0,0,0,0.85); display:flex; align-items:center; justify-content:center; padding:24px; box-sizing:border-box;">
+<div v-if="showFaceInvalidDialog" id="face-invalid-dialog" role="dialog" aria-modal="true" aria-labelledby="face-invalid-title" style="position:fixed; top:0; left:0; right:0; bottom:0; z-index:9998; background:rgba(0,0,0,0.85); display:flex; align-items:center; justify-content:center; padding:24px; box-sizing:border-box;">
   <div class="modal-card" style="max-width:340px;">
     <div style="padding:24px 18px 16px; text-align:center;">
-      <div style="font-size:44px; margin-bottom:10px;">📷</div>
-      <div class="modal-title" style="font-size:17px;">照片未通过审核</div>
+      <div style="font-size:44px; margin-bottom:10px;" aria-hidden="true">📷</div>
+      <div class="modal-title" id="face-invalid-title" style="font-size:17px;">照片未通过审核</div>
       <div class="modal-body" style="line-height:1.7;">你的照片未通过审核：请上传本人清晰照片（宠物、卡通图片无法通过），否则无法继续使用</div>
-      <div style="font-size:14px; color:#ff6b81; margin-top:12px; font-weight:600;">{{ faceInvalidCountdown }}秒后自动跳转</div>
+      <div v-if="gateProfileLoading" style="font-size:14px; color:var(--yxq-brand-text); margin-top:12px; font-weight:600;" role="status">正在加载资料…</div>
+      <div v-else-if="gateProfileError" style="font-size:14px; color:#ee0a24; margin-top:12px; font-weight:600;" role="alert">{{ gateProfileError }}</div>
+      <div v-else style="font-size:14px; color:var(--yxq-brand-text); margin-top:12px; font-weight:600;">{{ faceInvalidCountdown }}秒后自动跳转</div>
     </div>
     <div class="modal-divider">
-      <div class="modal-action modal-action-primary" @click="goFaceInvalidNow">立即去修改</div>
+      <div class="modal-action modal-action-primary" role="button" tabindex="0" :aria-disabled="gateProfileLoading ? 'true' : 'false'" @click="goFaceInvalidNow" @keydown.enter.prevent="goFaceInvalidNow" @keydown.space.prevent="goFaceInvalidNow">立即去修改</div>
     </div>
   </div>
 </div>
@@ -544,7 +550,7 @@
 <!-- 邀请好友得麦穗弹窗 -->
 <van-dialog v-model:show="showInviteDialog" title="邀请好友得麦穗" :show-confirm-button="false" close-on-click-overlay>
   <div class="invite-dialog-body" style="max-height:72vh; overflow-y:auto; -webkit-overflow-scrolling:touch;">
-    <div class="invite-close" @click="showInviteDialog=false">✕</div>
+    <div class="invite-close" role="button" tabindex="0" aria-label="关闭邀请弹窗" @click="showInviteDialog=false" @keydown.enter.prevent="showInviteDialog=false" @keydown.space.prevent="showInviteDialog=false">✕</div>
     <p>好友注册并审核通过，你就能得<b>麦穗</b>：邀请一个女生得 20 穗，邀请一个男生得 15 穗，没有上限。</p>
     <p>将下面文字发送给「被邀请人」：</p>
     <div class="invite-link-box">{{ inviteShareText }}</div>
@@ -581,13 +587,13 @@
           <div class="invite-progress-label">无效邀请</div>
         </div>
       </div>
-      <p style="color:#969799; font-size:13px;">已到账 {{ inviteInfo.progress.finalized_points }} 穗，待确认 {{ inviteInfo.progress.pending_points }} 穗（确认期内不可用）</p>
+      <p style="color:var(--yxq-muted-ink); font-size:13px;">已到账 {{ inviteInfo.progress.finalized_points }} 穗，待确认 {{ inviteInfo.progress.pending_points }} 穗（确认期内不可用）</p>
 
       <div v-if="inviteInfo.list.length">
         <p>已邀请（{{ inviteInfo.list.length }}）：</p>
         <div v-for="r in inviteInfo.list" :key="r.id" class="invite-row">
           <div class="invite-row-main">
-            <div>{{ r.phone_masked }}<span style="color:#969799;" v-if="r.gender"> · {{ r.gender }}</span></div>
+            <div>{{ r.phone_masked }}<span style="color:var(--yxq-muted-ink);" v-if="r.gender"> · {{ r.gender }}</span></div>
             <div class="invite-row-time">{{ r.created_at }}</div>
           </div>
           <span class="invite-row-status">{{ r.status_label }}</span>
@@ -602,9 +608,9 @@
 <van-popup v-model:show="showRedeemPanel" position="bottom" round :close-on-click-overlay="false" @click-overlay="requestCloseRedeemPanel">
   <div class="redeem-panel" :class="{'redeem-busy': redeemSubmitting}">
     <div class="picker-header">
-      <span @click="requestCloseRedeemPanel">取消</span>
+      <span role="button" tabindex="0" @click="requestCloseRedeemPanel" @keydown.enter.prevent="requestCloseRedeemPanel" @keydown.space.prevent="requestCloseRedeemPanel">取消</span>
       <span style="font-weight:600;">{{ redeemItem ? redeemItem.label : '兑换麦穗' }}</span>
-      <span style="color:#ff6b81;">{{ pointsBalance }} 穗</span>
+      <span style="color:var(--yxq-brand-text);">{{ pointsBalance }} 穗</span>
     </div>
 
     <!-- 第一步：选条目 -->
@@ -614,7 +620,8 @@
       </div>
       <template v-else>
         <div v-for="it in redeemPanelItems" :key="it.item" class="redeem-item"
-          :class="{disabled: pointsBalance < it.cost}" @click="pickRedeemItem(it)">
+          role="button" tabindex="0" :aria-disabled="pointsBalance < it.cost ? 'true' : 'false'"
+          :class="{disabled: pointsBalance < it.cost}" @click="pickRedeemItem(it)" @keydown.enter.prevent="pickRedeemItem(it)" @keydown.space.prevent="pickRedeemItem(it)">
           <div class="redeem-item-info">
             <div class="redeem-item-label">{{ it.label }}</div>
             <div class="redeem-item-desc" v-if="it.desc">{{ it.desc }}</div>
@@ -627,7 +634,7 @@
 
     <!-- 第二步：填该条目需要的参数 -->
     <div v-else class="redeem-form">
-      <div style="font-size:13px; color:#969799; padding:2px 0 6px;">消耗 {{ redeemItem.cost }} 穗 · {{ redeemItem.desc }}</div>
+      <div style="font-size:13px; color:var(--yxq-muted-ink); padding:2px 0 6px;">消耗 {{ redeemItem.cost }} 穗 · {{ redeemItem.desc }}</div>
 
       <template v-if="redeemNeedsActivity">
         <div class="redeem-form-label">选择活动</div>
@@ -638,8 +645,9 @@
         </div>
         <div v-else>
           <div v-for="a in redeemActivityOptions" :key="a.record_id" class="picker-option"
-            :class="{active: redeemActivityId === a.record_id}" @click="redeemActivityId = a.record_id">
-            {{ a.name }}<span style="color:#969799; font-size:12px; margin-left:6px;">{{ a.status }}</span>
+            role="button" tabindex="0" :aria-pressed="redeemActivityId === a.record_id ? 'true' : 'false'"
+            :class="{active: redeemActivityId === a.record_id}" @click="redeemActivityId = a.record_id" @keydown.enter.prevent="redeemActivityId = a.record_id" @keydown.space.prevent="redeemActivityId = a.record_id">
+            {{ a.name }}<span style="color:var(--yxq-muted-ink); font-size:12px; margin-left:6px;">{{ a.status }}</span>
           </div>
         </div>
       </template>
@@ -649,15 +657,15 @@
         <div class="redeem-form-label">心愿对象</div>
         <div v-if="redeemTarget" class="wish-chosen">
           <span>{{ redeemTarget.nickname || redeemTarget.user_id }}</span>
-          <span class="wish-chosen-clear" @click="clearWishTarget">✕</span>
+          <span class="wish-chosen-clear" role="button" tabindex="0" aria-label="清除已选心愿对象" @click="clearWishTarget" @keydown.enter.prevent="clearWishTarget" @keydown.space.prevent="clearWishTarget">✕</span>
         </div>
         <template v-else>
           <van-field v-model="wishQuery" placeholder="搜昵称或用户ID（如 0003）" class="like-textarea"></van-field>
           <div v-if="loadingWishTargets" class="redeem-form-tip">搜索中…</div>
           <div v-else-if="!wishTargets.length" class="redeem-form-tip">没搜到可指定的人（只能选异性单身用户）</div>
           <div v-else class="wish-target-list">
-            <div v-for="u in wishTargets" :key="u.openid" class="picker-option" @click="pickWishTarget(u)">
-              {{ u.nickname }}<span style="color:#969799; font-size:12px; margin-left:6px;">{{ u.user_id }}</span>
+            <div v-for="u in wishTargets" :key="u.openid" class="picker-option" role="button" tabindex="0" @click="pickWishTarget(u)" @keydown.enter.prevent="pickWishTarget(u)" @keydown.space.prevent="pickWishTarget(u)">
+              {{ u.nickname }}<span style="color:var(--yxq-muted-ink); font-size:12px; margin-left:6px;">{{ u.user_id }}</span>
             </div>
           </div>
         </template>
@@ -682,7 +690,7 @@
 <!-- ========== 麦穗规则说明 ========== -->
 <van-dialog v-model:show="showPointsRules" title="麦穗规则" :show-confirm-button="false" close-on-click-overlay>
   <div class="like-dialog-body" style="max-height:70vh; overflow-y:auto; -webkit-overflow-scrolling:touch;">
-    <div class="invite-close" @click="showPointsRules=false">✕</div>
+    <div class="invite-close" role="button" tabindex="0" aria-label="关闭规则说明" @click="showPointsRules=false" @keydown.enter.prevent="showPointsRules=false" @keydown.space.prevent="showPointsRules=false">✕</div>
     <div v-if="!pointsRulesLoaded" style="text-align:center; padding:16px 0;">
       <van-loading size="20px">加载中...</van-loading>
     </div>
@@ -707,9 +715,9 @@
 <van-popup v-model:show="showRedemptions" position="bottom" round>
   <div class="redeem-panel">
     <div class="picker-header">
-      <span @click="showRedemptions=false">关闭</span>
+      <span role="button" tabindex="0" @click="showRedemptions=false" @keydown.enter.prevent="showRedemptions=false" @keydown.space.prevent="showRedemptions=false">关闭</span>
       <span style="font-weight:600;">兑换记录</span>
-      <span style="color:#ff6b81;">{{ pointsBalance }} 穗</span>
+      <span style="color:var(--yxq-brand-text);">{{ pointsBalance }} 穗</span>
     </div>
     <div class="redeem-list">
       <div v-if="loadingRedemptions" style="text-align:center; padding:24px;">
@@ -754,7 +762,7 @@
 <!-- ========== 分组管理台：执行分组弹层（每组男女数入参） ========== -->
 <van-popup v-model:show="gaRunPopupShow" position="bottom" round :close-on-click-overlay="false" @click-overlay="requestCloseGaRunPopup">
   <div class="ga-start-popup">
-    <div class="ga-start-head">执行第 {{ gaNextRound }} 轮分组 <van-icon name="cross" color="#c8c9cc" @click="requestCloseGaRunPopup()"></van-icon></div>
+    <div class="ga-start-head">执行第 {{ gaNextRound }} 轮分组 <van-icon name="cross" color="#c8c9cc" role="button" tabindex="0" aria-label="关闭执行确认" @click="requestCloseGaRunPopup()" @keydown.enter.prevent="requestCloseGaRunPopup()" @keydown.space.prevent="requestCloseGaRunPopup()"></van-icon></div>
     <div class="ga-row-sub" style="margin-bottom:8px;">{{ gaDetail ? ((gaDetail.name || '未命名活动') + ' · ' + gaDetailId) : gaDetailId }}</div>
     <div class="ga-form-row">
       <div class="ga-form-label">每组男生数</div>
@@ -830,7 +838,7 @@
 <!-- ========== 一对一管理台：执行一对一确认层（输入女生场次 K） ========== -->
 <van-popup v-model:show="gaOtoRunShow" position="bottom" round :close-on-click-overlay="false" @click-overlay="requestCloseOtoRun">
   <div class="ga-start-popup">
-    <div class="ga-start-head">执行第 {{ gaOtoNextRound }} 轮一对一 <van-icon name="cross" color="#c8c9cc" @click="requestCloseOtoRun()"></van-icon></div>
+    <div class="ga-start-head">执行第 {{ gaOtoNextRound }} 轮一对一 <van-icon name="cross" color="#c8c9cc" role="button" tabindex="0" aria-label="关闭执行确认" @click="requestCloseOtoRun()" @keydown.enter.prevent="requestCloseOtoRun()" @keydown.space.prevent="requestCloseOtoRun()"></van-icon></div>
     <div class="ga-row-sub" style="margin-bottom:8px;">{{ gaDetail ? ((gaDetail.name || '未命名活动') + ' · ' + gaDetailId) : gaDetailId }}</div>
     <div class="ga-confirm-box">
       <div class="ga-confirm-row"><span>参与人数</span><b>{{ gaOtoRunPreview ? (gaOtoRunPreview.male_count + ' 男 · ' + gaOtoRunPreview.female_count + ' 女') : '…' }}</b></div>
@@ -871,13 +879,13 @@
   <div style="padding:16px 16px 24px; display:flex; flex-direction:column;">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
       <div class="filter-title">筛选</div>
-      <div style="color:#ff6b81; font-size:14px; cursor:pointer;" @click="resetFilter">清除筛选</div>
+      <div style="color:var(--yxq-brand-text); font-size:14px; cursor:pointer;" role="button" tabindex="0" @click="resetFilter" @keydown.enter.prevent="resetFilter" @keydown.space.prevent="resetFilter">清除筛选</div>
     </div>
     <div style="overflow-y:auto; max-height:62vh; padding-top:8px;" @keyup.enter="onFilterEnter">
       <div class="filter-row" v-if="isObserver">
         <div class="filter-label">性别</div>
         <div class="filter-tags">
-          <span v-for="g in ['男性','女性']" :key="g" class="filter-tag" :class="{active: activeFilter.gender===g}" @click="activeFilter.gender = (activeFilter.gender===g ? '' : g)">{{ g }}</span>
+          <span v-for="g in ['男性','女性']" :key="g" class="filter-tag" role="button" tabindex="0" :aria-pressed="activeFilter.gender===g ? 'true' : 'false'" :class="{active: activeFilter.gender===g}" @click="activeFilter.gender = (activeFilter.gender===g ? '' : g)" @keydown.enter.prevent="activeFilter.gender = (activeFilter.gender===g ? '' : g)" @keydown.space.prevent="activeFilter.gender = (activeFilter.gender===g ? '' : g)">{{ g }}</span>
         </div>
       </div>
       <div class="filter-row">
@@ -887,7 +895,7 @@
       <div class="filter-row">
         <div class="filter-label">用户ID</div>
         <div style="display:flex; align-items:center;">
-          <span style="color:#969799; font-size:14px; margin-right:2px;">U-</span>
+          <span style="color:var(--yxq-muted-ink); font-size:14px; margin-right:2px;">U-</span>
           <van-field v-model="activeFilter.user_id" placeholder="如：0003" class="filter-input" style="flex:1;"></van-field>
         </div>
       </div>
@@ -895,7 +903,7 @@
         <div class="filter-label">身高 (cm)</div>
         <div style="display:flex; gap:8px; align-items:center;">
           <van-field v-model="activeFilter.height_min" type="number" placeholder="最低" class="filter-input" style="flex:1; min-width:0;"></van-field>
-          <span style="color:#969799;">-</span>
+          <span style="color:var(--yxq-muted-ink);">-</span>
           <van-field v-model="activeFilter.height_max" type="number" placeholder="最高" class="filter-input" style="flex:1; min-width:0;"></van-field>
         </div>
       </div>
@@ -903,7 +911,7 @@
         <div class="filter-label">年龄</div>
         <div style="display:flex; gap:8px; align-items:center;">
           <van-field v-model="activeFilter.age_min" type="number" placeholder="最小" class="filter-input" style="flex:1; min-width:0;"></van-field>
-          <span style="color:#969799;">-</span>
+          <span style="color:var(--yxq-muted-ink);">-</span>
           <van-field v-model="activeFilter.age_max" type="number" placeholder="最大" class="filter-input" style="flex:1; min-width:0;"></van-field>
         </div>
       </div>
@@ -912,7 +920,7 @@
         <details class="filter-province-details">
           <summary class="filter-tag" :class="{active: activeFilter.city_provinces.length}">{{ regionProvinces.length ? '选择省份' : '加载中…' }}</summary>
           <div class="filter-province-scroll" style="display:flex; flex-wrap:wrap; gap:6px; padding:8px 2px 2px;" @touchstart="onProvinceTouchStart" @touchmove="onProvinceTouchMove" @touchend="onProvinceTouchEnd" @touchcancel="onProvinceTouchEnd">
-            <span v-for="p in filterProvinces" :key="p.code" class="filter-tag" :class="{active: activeFilter.city_provinces.includes(p.code)}" @click="toggleMultiTag('city_provinces', p.code)">{{ p.name }}</span>
+            <span v-for="p in filterProvinces" :key="p.code" class="filter-tag" role="button" tabindex="0" :aria-pressed="activeFilter.city_provinces.includes(p.code) ? 'true' : 'false'" :class="{active: activeFilter.city_provinces.includes(p.code)}" @click="toggleMultiTag('city_provinces', p.code)" @keydown.enter.prevent="toggleMultiTag('city_provinces', p.code)" @keydown.space.prevent="toggleMultiTag('city_provinces', p.code)">{{ p.name }}</span>
           </div>
         </details>
       </div>
@@ -921,32 +929,32 @@
         <details class="filter-province-details">
           <summary class="filter-tag" :class="{active: activeFilter.native_provinces.length}">{{ regionProvinces.length ? '选择省份' : '加载中…' }}</summary>
           <div class="filter-province-scroll" style="display:flex; flex-wrap:wrap; gap:6px; padding:8px 2px 2px;" @touchstart="onProvinceTouchStart" @touchmove="onProvinceTouchMove" @touchend="onProvinceTouchEnd" @touchcancel="onProvinceTouchEnd">
-            <span v-for="p in filterProvinces" :key="p.code" class="filter-tag" :class="{active: activeFilter.native_provinces.includes(p.code)}" @click="toggleMultiTag('native_provinces', p.code)">{{ p.name }}</span>
+            <span v-for="p in filterProvinces" :key="p.code" class="filter-tag" role="button" tabindex="0" :aria-pressed="activeFilter.native_provinces.includes(p.code) ? 'true' : 'false'" :class="{active: activeFilter.native_provinces.includes(p.code)}" @click="toggleMultiTag('native_provinces', p.code)" @keydown.enter.prevent="toggleMultiTag('native_provinces', p.code)" @keydown.space.prevent="toggleMultiTag('native_provinces', p.code)">{{ p.name }}</span>
           </div>
         </details>
       </div>
       <div class="filter-row">
         <div class="filter-label">学历（可多选）</div>
         <div class="filter-tags">
-          <span v-for="e in educationOptions" :key="e" class="filter-tag" :class="{active: activeFilter.education.includes(e)}" @click="toggleMultiTag('education', e)">{{ e }}</span>
+          <span v-for="e in educationOptions" :key="e" class="filter-tag" role="button" tabindex="0" :aria-pressed="activeFilter.education.includes(e) ? 'true' : 'false'" :class="{active: activeFilter.education.includes(e)}" @click="toggleMultiTag('education', e)" @keydown.enter.prevent="toggleMultiTag('education', e)" @keydown.space.prevent="toggleMultiTag('education', e)">{{ e }}</span>
         </div>
       </div>
       <div class="filter-row">
         <div class="filter-label">年收入（可多选）</div>
         <div class="filter-tags">
-          <span v-for="i in incomeOptions" :key="i" class="filter-tag" :class="{active: activeFilter.income.includes(i)}" @click="toggleMultiTag('income', i)">{{ i }}</span>
+          <span v-for="i in incomeOptions" :key="i" class="filter-tag" role="button" tabindex="0" :aria-pressed="activeFilter.income.includes(i) ? 'true' : 'false'" :class="{active: activeFilter.income.includes(i)}" @click="toggleMultiTag('income', i)" @keydown.enter.prevent="toggleMultiTag('income', i)" @keydown.space.prevent="toggleMultiTag('income', i)">{{ i }}</span>
         </div>
       </div>
       <div class="filter-row">
         <div class="filter-label">房产状况（可多选）</div>
         <div class="filter-tags">
-          <span v-for="o in ['有','无','未填']" :key="o" class="filter-tag" :class="{active: activeFilter.house.includes(o)}" @click="toggleMultiTag('house', o)">{{ o }}</span>
+          <span v-for="o in ['有','无','未填']" :key="o" class="filter-tag" role="button" tabindex="0" :aria-pressed="activeFilter.house.includes(o) ? 'true' : 'false'" :class="{active: activeFilter.house.includes(o)}" @click="toggleMultiTag('house', o)" @keydown.enter.prevent="toggleMultiTag('house', o)" @keydown.space.prevent="toggleMultiTag('house', o)">{{ o }}</span>
         </div>
       </div>
       <div class="filter-row">
         <div class="filter-label">汽车（可多选）</div>
         <div class="filter-tags">
-          <span v-for="o in ['有','无','未填']" :key="o" class="filter-tag" :class="{active: activeFilter.driving.includes(o)}" @click="toggleMultiTag('driving', o)">{{ o }}</span>
+          <span v-for="o in ['有','无','未填']" :key="o" class="filter-tag" role="button" tabindex="0" :aria-pressed="activeFilter.driving.includes(o) ? 'true' : 'false'" :class="{active: activeFilter.driving.includes(o)}" @click="toggleMultiTag('driving', o)" @keydown.enter.prevent="toggleMultiTag('driving', o)" @keydown.space.prevent="toggleMultiTag('driving', o)">{{ o }}</span>
         </div>
       </div>
     </div>

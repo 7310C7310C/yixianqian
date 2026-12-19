@@ -23,7 +23,7 @@
       <p class="admin-section-desc">{{if eq .Data.Mode "suggestions"}}反馈{{else}}举报{{end}}按状态归类，默认显示待处理。</p>
     </div>
     <span class="admin-section-meta">
-      {{if eq .Data.Mode "suggestions"}}{{len .Data.Suggestions}}{{else}}{{len .Data.Reports}}{{end}} 条
+      {{.Data.Total}}{{if .Data.Capped}}+{{end}} 条
     </span>
   </div>
   <nav class="admin-filter-chips" aria-label="状态">
@@ -39,7 +39,7 @@
     <div class="admin-section-head-main">
       <h2 class="admin-section-title">反馈列表</h2>
     </div>
-    <span class="admin-section-meta">{{len .Data.Suggestions}} 条</span>
+    <span class="admin-section-meta">{{.Data.Total}}{{if .Data.Capped}}+{{end}} 条</span>
   </div>
   {{if .Data.Suggestions}}
   <div class="admin-record-list">
@@ -79,6 +79,13 @@
     <p>切换到「全部」可查看历史反馈。</p>
   </div>
   {{end}}
+  {{if gt .Data.TotalPages 1}}
+  <nav class="admin-pagination" aria-label="反馈分页">
+    {{if .Data.PrevURL}}<a class="button small" href="{{.Data.PrevURL}}" rel="prev">上一页</a>{{else}}<span class="button small" aria-disabled="true">上一页</span>{{end}}
+    <span class="hint">第 {{.Data.Page}} / {{.Data.TotalPages}} 页 · 共 {{.Data.Total}}{{if .Data.Capped}}+{{end}} 条</span>
+    {{if .Data.NextURL}}<a class="button small" href="{{.Data.NextURL}}" rel="next">下一页</a>{{else}}<span class="button small" aria-disabled="true">下一页</span>{{end}}
+  </nav>
+  {{end}}
 </section>
 {{else}}
 <section class="admin-section">
@@ -86,7 +93,7 @@
     <div class="admin-section-head-main">
       <h2 class="admin-section-title">举报列表</h2>
     </div>
-    <span class="admin-section-meta">{{len .Data.Reports}} 条</span>
+    <span class="admin-section-meta">{{.Data.Total}}{{if .Data.Capped}}+{{end}} 条</span>
   </div>
   {{if .Data.Reports}}
   <div class="admin-record-list">
@@ -132,6 +139,13 @@
     <h2 class="admin-empty-title">目前没有符合条件的举报</h2>
     <p>切换到「全部」可查看历史举报。</p>
   </div>
+  {{end}}
+  {{if gt .Data.TotalPages 1}}
+  <nav class="admin-pagination" aria-label="举报分页">
+    {{if .Data.PrevURL}}<a class="button small" href="{{.Data.PrevURL}}" rel="prev">上一页</a>{{else}}<span class="button small" aria-disabled="true">上一页</span>{{end}}
+    <span class="hint">第 {{.Data.Page}} / {{.Data.TotalPages}} 页 · 共 {{.Data.Total}}{{if .Data.Capped}}+{{end}} 条</span>
+    {{if .Data.NextURL}}<a class="button small" href="{{.Data.NextURL}}" rel="next">下一页</a>{{else}}<span class="button small" aria-disabled="true">下一页</span>{{end}}
+  </nav>
   {{end}}
 </section>
 {{end}}

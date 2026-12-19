@@ -3,10 +3,10 @@
   "vue": "3.4.27",
   "root": {
     "file": "app.render.js",
-    "templateSha256": "29a6058b5799ca0c5a6a427a91248b62953286dabbadb0348277592fb84e678f",
-    "templateSize": 54147,
-    "bytes": 192703,
-    "sha256": "b903a11807b0847f983405986a222301112be98ed27fc0683a22ff42ac6a162e"
+    "templateSha256": "c461dafc924e50edb892b8c8199f52736acaa418c54340e10e9a2aa15e900e03",
+    "templateSize": 61329,
+    "bytes": 219107,
+    "sha256": "9db067809c5ab3431d21ef36cb17773a2593a5e953fe222b02c5d73bfce84d14"
   },
   "initial": [
     "cards"
@@ -21,8 +21,8 @@
         "reported_messages",
         "message_thread"
       ],
-      "bytes": 62365,
-      "sha256": "28e0b12a2b2b882973d595d36bb57092076aba91d55bd1f5eb8ca27aa754ed7d"
+      "bytes": 63975,
+      "sha256": "94a81c474deba369a3a10c60d85eb0f5713db7721de4f1e51b25317a6a85ec37"
     },
     "home": {
       "file": "pages/home.render.js",
@@ -31,8 +31,8 @@
         "my_activities",
         "my_groups"
       ],
-      "bytes": 27538,
-      "sha256": "4d86d37e2735af50fcc32e8bfaa5deb65e9835756b331de94cbd50a8fac9dbb1"
+      "bytes": 27577,
+      "sha256": "0678be626fae442e346030cfa9cc72e635d91a50a87245c65c97a22dc10cb174"
     },
     "profile": {
       "file": "pages/profile.render.js",
@@ -43,8 +43,8 @@
         "profile_edit",
         "points"
       ],
-      "bytes": 70367,
-      "sha256": "e1ca46908c82df3a80d4ca0e696ae39e0940b1895e5bc81d88867b32be53f8bc"
+      "bytes": 77306,
+      "sha256": "844f364a6c04dfe2d2d85ce9f51dd7a816c46b54d6f13340be0b40b1a24c21cd"
     },
     "detail": {
       "file": "pages/detail.render.js",
@@ -52,8 +52,8 @@
         "user_detail",
         "cards_overview"
       ],
-      "bytes": 53480,
-      "sha256": "fffa22e880708d2571e08d1869f6189915c17c65e3e154e943afc91e46589180"
+      "bytes": 56423,
+      "sha256": "5f65f938dbd403584862ff08edc8f98e752d2733daa69f24e22e4e79cb6cd89d"
     },
     "group": {
       "file": "pages/group.render.js",
@@ -68,16 +68,16 @@
         "activity_detail",
         "points_admin"
       ],
-      "bytes": 213778,
-      "sha256": "bf1da1adc52682a1cbb472c53bef76008c66cc1788aded37f5f353ecd08476cb"
+      "bytes": 214478,
+      "sha256": "39d1be2315d2422ed910bb483f34ce368c78f45ae8d40f74c70331d72729f19b"
     }
   },
   "pages": {
     "cards": {
       "group": "initial",
       "file": "app.render.js",
-      "templateSha256": "4a7a5953fffab62cf6924485e7ba836d75e5b09c76b39f09c09d4cefffb1b5ad",
-      "templateSize": 10903
+      "templateSha256": "12c0af982fe6c75c9c0c65c269144b8f6e61854beab4d65f0c264dcea968808f",
+      "templateSize": 12201
     },
     "likes": {
       "group": "likes",
@@ -94,44 +94,44 @@
     "message_inbox": {
       "group": "likes",
       "file": "pages/likes.render.js",
-      "templateSha256": "2271d2d90c37082c4adba1bd310f806ea2e7bad04b82c6b90570f2ee31e7c830",
-      "templateSize": 4193
+      "templateSha256": "cebd63942931e2ed587a4c88e5f74fe485049f61015b63018f6e8adaeb4f8c93",
+      "templateSize": 4397
     },
     "reported_messages": {
       "group": "likes",
       "file": "pages/likes.render.js",
-      "templateSha256": "fedbb58e7d083331dbd011180498165ee9c567865b76e84e63e6c0e94c887502",
-      "templateSize": 2745
+      "templateSha256": "c66eb2ceb078c465584c1559fa57308b9cb547b3ff14d0b78420448ba504ce76",
+      "templateSize": 2854
     },
     "message_thread": {
       "group": "likes",
       "file": "pages/likes.render.js",
-      "templateSha256": "bf98a5b2df77ce8974253173e6767b40defda063e7b873577c762cc8bc5ca9f1",
-      "templateSize": 5246
+      "templateSha256": "60d90638c7c71feb1103e7821afb9dfe3d5c4e41899ec84b873ade86ecb14d66",
+      "templateSize": 5675
     },
     "home": {
       "group": "home",
       "file": "pages/home.render.js",
-      "templateSha256": "88d389ad6c37baa915c3e606a0eb95802be4b94f6dcd155c1f4d6c59bc93b410",
-      "templateSize": 3382
+      "templateSha256": "f7ef3f16b703454f1877103402d12cbeb984e0e53049467bd5ad2cc39162d8db",
+      "templateSize": 3395
     },
     "my_activities": {
       "group": "home",
       "file": "pages/home.render.js",
-      "templateSha256": "0d81c383e431dc4983130e96635e64a1a82369ccf9013016946604884ffa0cc0",
-      "templateSize": 3152
+      "templateSha256": "574fb96f24fb245e5d81fb93000c2a048dca1d8c48458c5238f8ecd1cd6bb9a2",
+      "templateSize": 3165
     },
     "my_groups": {
       "group": "home",
       "file": "pages/home.render.js",
-      "templateSha256": "b857f875cd3145af0f081c465eaeaa2b3b1923d7cb57092920569b6cd58d0c2a",
-      "templateSize": 2198
+      "templateSha256": "e1acbaf6d922066941947158cfaf79a832944dd2fd6c1fe80ece05cc3df4fc3c",
+      "templateSize": 2211
     },
     "profile": {
       "group": "profile",
       "file": "pages/profile.render.js",
-      "templateSha256": "7017610158074dc3db6fcbd10210ef20bc61d99301cdcb8ea07c5b78aa30d9a5",
-      "templateSize": 6002
+      "templateSha256": "8f8409b6cc28bd0365eaabb2eeb0ef3bef27651f5b5665603a64799d17c29261",
+      "templateSize": 6562
     },
     "password": {
       "group": "profile",
@@ -142,32 +142,32 @@
     "profile_detail": {
       "group": "profile",
       "file": "pages/profile.render.js",
-      "templateSha256": "ef5cac24daf0ef3152f01238bc2b441c1ac8d048f30ffabd5b07e1f93cde715c",
-      "templateSize": 7198
+      "templateSha256": "74d43e7c13ab741ee514bab4d48863db170523f4bebd98f6e73c0e74363aaa6c",
+      "templateSize": 7257
     },
     "profile_edit": {
       "group": "profile",
       "file": "pages/profile.render.js",
-      "templateSha256": "cccc9ebe145b488eddec17c65a2f0deae47a4f73eb75a11646e706ec26460daf",
-      "templateSize": 6944
+      "templateSha256": "5047d71ade747cc3b112c633c5b88fe174a5567604384f5ab3516ba583a791a1",
+      "templateSize": 8280
     },
     "points": {
       "group": "profile",
       "file": "pages/profile.render.js",
-      "templateSha256": "1073410ee9295ff19e7c2d967d69472ed17145c188a6f6c1006244daf5be3ac9",
-      "templateSize": 2830
+      "templateSha256": "3f338be777b88da54221603081d9003d7fcebf2a879cf3ce2aaef981c5b0b123",
+      "templateSize": 2852
     },
     "user_detail": {
       "group": "detail",
       "file": "pages/detail.render.js",
-      "templateSha256": "9a6ed669993c8d57e03e755944f3ab4fa18cc8d75c077e73843b07bf35e4f1e3",
-      "templateSize": 2817
+      "templateSha256": "67c7bb78e8ca680806a3ae088bc95d6c0ddccc96aeb7bfe7cf9813f1a00ebe7e",
+      "templateSize": 3091
     },
     "cards_overview": {
       "group": "detail",
       "file": "pages/detail.render.js",
-      "templateSha256": "8db31637632c09e8750e506ab7b75b89b403c08fcdc8543ef29e7f7d4602fcf9",
-      "templateSize": 14192
+      "templateSha256": "65c3dd2825b7a78b5dd9b85db4a209c8f4a04fd0ae2bc43995ab00873c993214",
+      "templateSize": 15042
     },
     "group_admin": {
       "group": "group",
@@ -196,26 +196,26 @@
     "group_select": {
       "group": "group",
       "file": "pages/group.render.js",
-      "templateSha256": "9cd878c4b4f8199177f20c8e7c61d0c27848e6d35caf553b66378f793a6a9d14",
-      "templateSize": 6453
+      "templateSha256": "715ae7b9991e4b158aec1795e2cfff1855976ab2bf3053cb61668d4cef47dbfb",
+      "templateSize": 6479
     },
     "group_result": {
       "group": "group",
       "file": "pages/group.render.js",
-      "templateSha256": "0eff796e90e9ed93c150fa91206a137c0ae0466efac0d60564b9c2a366000854",
-      "templateSize": 1982
+      "templateSha256": "3eb85711ccf3d71bbd368c97eea0a4111edeb3638bf7075772fa96d929a1e12c",
+      "templateSize": 1995
     },
     "onetoone_result": {
       "group": "group",
       "file": "pages/group.render.js",
-      "templateSha256": "921d907204586ea75ba1b88a5f5aa47936b4c4bd0bc477ef1b24450dfedebdd0",
-      "templateSize": 2214
+      "templateSha256": "a5858de03f7d7d1404c04e66ab37bd7dd3234204753f459a0abbfeef2c19edaf",
+      "templateSize": 2227
     },
     "activity_detail": {
       "group": "group",
       "file": "pages/group.render.js",
-      "templateSha256": "bf3a4244cc76b27ed1468b3bbd5f4ecc0e6696a4b6512b93771b7c1c6726eba3",
-      "templateSize": 5593
+      "templateSha256": "bd7617798aab787b2bcd424083ab623144bff39e9eba388150d697da1556dc0a",
+      "templateSize": 5808
     },
     "points_admin": {
       "group": "group",

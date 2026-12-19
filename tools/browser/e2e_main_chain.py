@@ -16,7 +16,7 @@ r"""用户端主链路 UI 冒烟（Playwright，单视口 390x844）。
 6. 分组志愿/结果：账号有已报名且 group_flag=是 的活动时，UI 进入志愿选择页，
    验证候选名单/已选/底部栏/次序托盘并做一次选中→取消（净状态不变，不提交）；
    有已完成分组时从 UI 进入结果页断言组号与成员。没有相关 staging 数据时记
-   NOTE，只核对 API 字段（group_flag/group_status/my_choice_count）与页面入口区域。
+   SKIP（原 NOTE），只核对 API 字段（group_flag/group_status/my_choice_count）与页面入口区域。
 7. 麦穗：我的→我的麦穗，断言余额/累计/明细或空态；打开规则说明、兑换面板
    （只查看不兑换）、兑换记录、邀请好友弹窗并关闭；只读接口核对 points/me、
    rules。
@@ -27,7 +27,8 @@ UI 与 setup 边界：
   不提交志愿、不兑换麦穗、不改资料密码、不删除留言。
 - 写操作只有：发送一条带时间戳的卡片留言；点赞切换后恢复；以及显式设置
   E2E_SEND_LIKE=1 时发送一条匿名喜欢。测试留言清理留待 staging 数据策略处理。
-- 缺少活动/分组/结果数据时不会绕过 UI 造假，而是明确 NOTE 并核对 API/入口区域。
+- 缺少活动/分组/结果数据时不会绕过 UI 造假，而是明确记 SKIP 并核对 API/入口区域。
+- 汇总显式列出 SKIP 项；E2E_STRICT=1 或 --strict 时存在 SKIP 返回退出码 3，默认仍 0。
 
 用法（server1 staging）：
     BASE_URL=http://127.0.0.1:8093 \
@@ -46,6 +47,8 @@ UI 与 setup 边界：
     E2E_ACTIVITY_ID              指定优先验证的活动 record_id/activity_id
     E2E_SEND_LIKE=1              允许真正发送匿名喜欢（默认只开弹窗校验）
     E2E_DEVICE_SCALE_FACTOR      默认 2
+    E2E_STRICT=1 / --strict      有 SKIP 时退出码 3（默认退出码 0 且输出 SKIP 列表）
+退出码：0 阶段通过（可能含 SKIP）；1 阶段失败；3 严格模式下存在 SKIP。
 不放进 make ci；不修改任何产品代码。
 """
 
@@ -98,6 +101,15 @@ try {
 
 class StageFailure(AssertionError):
     pass
+
+
+SKIPS: list[str] = []
+
+
+def skip_note(msg: str) -> None:
+    """记录一条因缺数据/服务未就绪而跳过的验证，并在汇总显式列出。"""
+    SKIPS.append(msg)
+    print(f"  SKIP: {msg}", flush=True)
 
 
 def check(cond: bool, msg: str) -> None:
@@ -649,7 +661,7 @@ def stage_like_praise(page, ctx) -> None:
         if proxy(page, "p.showInviteDialog === true"):
             wait_toast(page, "额度已用完", 4000)
             note = "喜欢额度已用完：点击爱心弹出「邀请好友得麦穗」（未发送喜欢）"
-            print(f"  NOTE like: {note}")
+            skip_note(f"like: {note}")
             dialog = page.locator(".van-dialog:visible").filter(has_text="邀请好友得麦穗").first
             wait_visible_locator(page, dialog, "邀请好友弹窗")
             click_el(page, dialog.locator(".invite-close").first, "关闭邀请好友弹窗")
@@ -703,7 +715,7 @@ def stage_like_praise(page, ctx) -> None:
                     shot(page, "03-like-sent")
                     print("  like: E2E_SEND_LIKE=1 已发送一条匿名喜欢")
                 else:
-                    print("  NOTE like: 匿名额度为 0，跳过 E2E_SEND_LIKE 发送")
+                    skip_note("like: 匿名额度为 0，跳过 E2E_SEND_LIKE 发送")
 
     # 若刚发送过喜欢，该卡已喜欢不再显示点赞；另找一张未喜欢卡验证点赞。
     st_now = card_state(page)
@@ -716,12 +728,12 @@ def stage_like_praise(page, ctx) -> None:
                 max_steps=15,
             )
         except StageFailure:
-            print("  NOTE praise: 没有未喜欢的非本人卡可验证点赞按钮（按设计已喜欢卡隐藏点赞）")
+            skip_note("praise: 没有未喜欢的非本人卡可验证点赞按钮（按设计已喜欢卡隐藏点赞）")
             return
     try:
         wait_proxy(page, "p.praiseReady === true", 10000, "点赞状态加载")
     except StageFailure:
-        print("  NOTE praise: /api/praise/me 未就绪（服务未配置/失败），跳过点赞交互")
+        skip_note("praise: /api/praise/me 未就绪（服务未配置/失败），跳过点赞交互")
         return
     praise = page.locator(".card-actions .praise-btn").first
     wait_visible_locator(page, praise, "点赞按钮")
@@ -750,7 +762,7 @@ def stage_like_praise(page, ctx) -> None:
         click_el(page, praise, "点赞（额度已用完）")
         wait_toast(page, "点满", 5000)
         wait_proxy(page, "p.praiseBusy === false && p.cardPraised === false", 8000, "点赞额度提示后状态")
-        print(f"  NOTE praise: 今日点赞额度已用完（left={left}），已验证限额提示且状态未变")
+        skip_note(f"praise: 今日点赞额度已用完（left={left}），已验证限额提示且状态未变")
 
 
 def stage_comment(page, ctx) -> None:
@@ -980,8 +992,8 @@ def stage_group(page, ctx) -> None:
 
     if not group_mine:
         home_group = [a for a in home if a.get("group_flag") == "是"]
-        print(
-            f"  NOTE group: 当前账号无已报名且开启分组功能的活动（mine={len(mine)} home_group={len(home_group)} "
+        skip_note(
+            f"group: 当前账号无已报名且开启分组功能的活动（mine={len(mine)} home_group={len(home_group)} "
             f"flag={flag.get('has_group_activity')}）；跳过志愿/结果 UI"
         )
         if home_group:
@@ -997,13 +1009,13 @@ def stage_group(page, ctx) -> None:
                 cur = cur_activity_state(page)
                 check(cur is not None and cur["record_id"] == rid, "分组活动详情未加载当前活动")
                 body = page.locator(".tab-main").inner_text()
-                print(f"  NOTE group: 已渲染未报名分组活动详情 {rid}（group_flag={cur['group_flag']} "
-                      f"my_signup={cur['my_signup']} 志愿入口={'有' if '志愿选择' in body else '无'}，未报名无入口符合逻辑）")
+                skip_note(f"group: 已渲染未报名分组活动详情 {rid}（group_flag={cur['group_flag']} "
+                          f"my_signup={cur['my_signup']} 志愿入口={'有' if '志愿选择' in body else '无'}，未报名无入口符合逻辑）")
                 shot(page, "06-group-home-detail")
             else:
-                print(f"  NOTE group: 活动页未找到分组活动卡片 {name!r}（record_id={rid}）")
+                skip_note(f"group: 活动页未找到分组活动卡片 {name!r}（record_id={rid}）")
         else:
-            print("  NOTE group: /activities 中也没有 group_flag=是 的活动，分组 API/UI 无数据可验")
+            skip_note("group: /activities 中也没有 group_flag=是 的活动，分组 API/UI 无数据可验")
         return
 
     entries = [_group_detail_entry(page, act) for act in group_mine]
@@ -1030,8 +1042,8 @@ def stage_group(page, ctx) -> None:
         body = page.locator(".tab-main").inner_text()
         check("志愿选择" in body or "需现场签到后才能填志愿" in body, "受限活动详情缺少志愿选择/签到提示区域")
         shot(page, "06-group-blocked")
-        print(
-            f"  NOTE group: {target['name']!r} ended={target['ended']} blocked={target['blocked']}，"
+        skip_note(
+            f"group: {target['name']!r} ended={target['ended']} blocked={target['blocked']}，"
             "已报名分组活动当前不可填志愿，已验证详情入口/锁定提示；跳过志愿选择页"
         )
     elif select_btn.is_disabled():
@@ -1048,8 +1060,8 @@ def stage_group(page, ctx) -> None:
         body = page.locator(".tab-main").inner_text()
         check("志愿选择" in body or "需现场签到后才能填志愿" in body, "受限活动详情缺少志愿选择/签到提示区域")
         shot(page, "06-group-blocked")
-        print(
-            f"  NOTE group: {target['name']!r} 志愿按钮禁用（ended={target['ended']} blocked={target['blocked']} "
+        skip_note(
+            f"group: {target['name']!r} 志愿按钮禁用（ended={target['ended']} blocked={target['blocked']} "
             "签到/活动状态门槛），已验证详情锁定入口；跳过志愿选择页"
         )
     else:
@@ -1063,7 +1075,7 @@ def stage_group(page, ctx) -> None:
             text = page.locator(".gs-page").inner_text()
             check("需要现场签到后才能填志愿" in text, "签到阻断页文案异常")
             shot(page, "06-group-blocked")
-            print("  NOTE group: 志愿选择页被现场签到闸门阻断（SIGNIN_REQUIRED），阻断 UI 验证通过")
+            skip_note("group: 志愿选择页被现场签到闸门阻断（SIGNIN_REQUIRED），阻断 UI 验证通过")
             _leave_group_select(page)
         else:
             if proxy(page, "p.candidatesError"):
@@ -1079,7 +1091,7 @@ def stage_group(page, ctx) -> None:
                 empty_text = page.locator(".gs-page").inner_text()
                 check("暂时还没有可选的 TA" in empty_text, "候选为空时缺少空态文案")
                 shot(page, "06-group-empty")
-                print("  NOTE group: 志愿选择页候选为空（无已报名异性），空态 UI 验证通过")
+                skip_note("group: 志愿选择页候选为空（无已报名异性），空态 UI 验证通过")
                 _leave_group_select(page)
             else:
                 rows = page.locator(".group-candidate")
@@ -1107,7 +1119,7 @@ def stage_group(page, ctx) -> None:
                         break
                 did_toggle = False
                 if toggle_index is None:
-                    print(f"  NOTE group: 候选 {row_count} 人全部已选（{len(before)}/7），跳过选中切换以免改变顺序")
+                    skip_note(f"group: 候选 {row_count} 人全部已选（{len(before)}/7），跳过选中切换以免改变顺序")
                 else:
                     row = rows.nth(toggle_index)
                     row.scroll_into_view_if_needed()
@@ -1174,14 +1186,14 @@ def stage_group(page, ctx) -> None:
         if res.get("status") == 200 and int(data.get("my_group") or 0) > 0:
             result_entry, result_data = entry, data
             break
-        print(
-            f"  NOTE group: 分组结果接口未给出可展示分组 {entry['rid']} status={res.get('status')} "
+        skip_note(
+            f"group: 分组结果接口未给出可展示分组 {entry['rid']} status={res.get('status')} "
             f"body={res.get('body') or data.get('error') or ''!r}"
         )
 
     if result_entry is None:
         statuses = ",".join(f"{e['rid']}:{e['group_status'] or '空'}" for e in entries)
-        print(f"  NOTE group: 当前账号没有已完成且可展示的分组结果（{statuses}），跳过结果页 UI")
+        skip_note(f"group: 当前账号没有已完成且可展示的分组结果（{statuses}），跳过结果页 UI")
         return
 
     ensure_my_activities_page(page)
@@ -1356,6 +1368,11 @@ def main(argv: list[str] | None = None) -> int:
     if any(arg in ("-h", "--help") for arg in argv):
         print(__doc__)
         return 0
+    strict = os.environ.get("E2E_STRICT", "").strip().lower() in ("1", "true", "yes", "on")
+    if "--strict" in argv:
+        strict = True
+        argv = [arg for arg in argv if arg != "--strict"]
+    SKIPS.clear()
     cookie = resolve_cookie()
     parsed = urlparse(BASE)
     if not parsed.scheme or not parsed.netloc:
@@ -1377,6 +1394,7 @@ def main(argv: list[str] | None = None) -> int:
         ("7-points", stage_points),
     ]
     failures: list[str] = []
+    passed_stages = 0
     context = None
     browser = None
     try:
@@ -1410,6 +1428,7 @@ def main(argv: list[str] | None = None) -> int:
                     errs = probe.drain()
                     if errs:
                         raise StageFailure(f"console/pageerror: {errs[:4]}")
+                    passed_stages += 1
                     print(f"PASS stage {name}", flush=True)
                 except Exception as exc:  # noqa: BLE001 - 逐阶段记录并用干净根页恢复
                     errs = probe.drain()
@@ -1446,12 +1465,20 @@ def main(argv: list[str] | None = None) -> int:
             pass
 
     print("\n=== 汇总 ===")
+    if SKIPS:
+        print(f"SKIP 列表（{len(SKIPS)} 项）：")
+        for item in SKIPS:
+            print(f"  - {item}")
     if failures:
         for item in failures:
             print(f"FAIL {item}")
         print(f"screenshots: {SHOT_DIR}")
         return 1
-    print(f"PASS 主链路 7 个阶段全部通过；screenshots: {SHOT_DIR}")
+    skip_text = "; ".join(SKIPS) if SKIPS else "无"
+    print(f"PASS 主链路: {passed_stages} 阶段通过，{len(SKIPS)} 项 SKIP: {skip_text}；screenshots: {SHOT_DIR}")
+    if strict and SKIPS:
+        print(f"E2E_STRICT：存在 {len(SKIPS)} 项 SKIP，退出码 3")
+        return 3
     return 0
 
 

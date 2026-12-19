@@ -3,7 +3,7 @@
 <!-- doc-meta
 owner: maintainer
 status: current
-last_verified: 2026-12-15
+last_verified: 2026-12-19
 sources:
   - Makefile
   - .github/workflows/**
@@ -51,11 +51,11 @@ sources:
 3. **commit**：简体中文；带 `Docs:` 或 `Docs-Impact: none（理由）`；改 `docs/PRODUCT.md` 必须带 `PM-Approved: <摘要>`；验收项仅在 PM 明确点名后写入 `docs/STATUS.md`。
 4. **push**：常规/高风险须在 push 前拿到独立 Reviewer 对本地 commit 的 PASS；低风险快速通道（纯文案/样式/排序/静态资源，不涉 auth/权限/数据/API/schema/支付）可自测 + smoke 后直接 push，并在 commit 说明范围与风险。
 5. **CI 绿**：最近一次**代码**提交的 `lint-build`/`unit`/`integration`（docs-only 不触发 CI）；`integration` 三库并行（`internal/db` + httpserver 按测试名奇偶分片）。`Docs` 每次 push 跑 stale：命中 `sources` 的文件必须在**同一提交**更新对应文档，trailer 不豁免；旧 commit 的 Docs 红不会因后续 docs-only 提交消失。
-6. **自动部署**：`yxq-autodeploy.timer` 每 60 秒检查 `origin/main`；CI + Docs 绿后构建/重启/health，失败自动回滚。部署前先跑 `bin/migrate`（`AUTO_MIGRATE=false`），迁移失败不切换。CI 的 `lint-build` 含 `govulncheck`（Go 1.25）；代码提交必须带 `Reviewed-By:` trailer；docs-only 豁免。部署只构建 `server`/`migrate`/`piirotate`；`seed`/`token`/`facebackfill`/`thumbwarm`/`regionfix`/`mediaorphan`/`marginsbackfill` 用 `make ops-build` 按需构建并 `install`。
-7. **部署后 smoke**：先跑 `make status`，以 `/healthz` 的 `version=staging-<sha>` 对齐最近一次**代码**部署提交；docs-only 只推进 `deployed.sha`，不重启。
+6. **自动部署**：`yxq-autodeploy.timer` 每 60 秒检查 `origin/main`；CI + Docs 绿后构建/重启/health，失败自动回滚。部署前先跑 `bin/migrate`（`AUTO_MIGRATE=false`，运维 CLI 也不得自行 migrate），迁移失败不切换；有 `PII_SECRET` 先 `piirotate.next -dry-run`，仅 rotate>0 才 stop→pg_dump→migrate→piirotate→start，rotate=0 只 migrate→restart；`.pii_rotating` 存在/本次轮换完成才拒绝回滚，健康成功后清除（`.pii_rotated` 仅信息，不阻断 post-split 回滚）。CI 的 `lint-build` 含 `spa-check`/`govulncheck`（Go 1.25）；代码提交必须带 `Reviewed-By:` trailer；docs-only（`docs/*`、`*.md`，`.team/*` 不算）豁免评审但仍过 CI（最近 code commit）+ Docs 闸门。部署只构建 `server`/`migrate`/`piirotate`；`seed`/`token`/`facebackfill`/`thumbwarm`/`regionfix`/`mediaorphan`/`marginsbackfill` 用 `make ops-build` 按需构建并 `install`。
+7. **部署后 smoke**：先跑 `make status`，以 `/healthz` 的 `version=staging-<sha>` 对齐最近一次**代码**部署提交；docs-only 过闸后只推进 `deployed.sha`，不重启；e2e 汇总显式列 SKIP（`E2E_STRICT=1` 有 SKIP 退出 3）。
 8. **批次报告**：改动、证据、部署状态、残余风险；历史留在 commit message。
 
-硬约束：**push ≠ 已部署**；**CI 红不部署**；不得 `[skip ci]`、绕过 CI 或在红/取消时部署。人工部署仅用于回滚/热修；人工回滚后必须同步 `/opt/yixianqian-next/deployed.sha`。
+硬约束：**push ≠ 已部署**；**CI 红不部署**；不得 `[skip ci]`、绕过 CI 或在红/取消时部署。人工部署仅用于回滚/热修（同样先 migrate 再 restart）；人工回滚后必须同步 `/opt/yixianqian-next/deployed.sha`。
 
 ## 验证与证据
 

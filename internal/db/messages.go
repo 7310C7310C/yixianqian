@@ -548,6 +548,13 @@ func (d *DB) CreateMessage(ctx context.Context, p CreateMessageParams) (Message,
 	}
 
 	// Legacy duplicate suppression: same author/target/content/thread within 5s.
+	// 先取事务级 advisory lock：SELECT 查重与 INSERT 之间无锁时，并发同内容提交
+	// 会同时查不到并各插入一行。锁 key 覆盖查重涉及的全部字段。
+	lockKey := messageCreateLockKey(p.AuthorID, p.TargetUserID, parentID, replyToID, content)
+	if _, err := tx.Exec(ctx,
+		`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, lockKey); err != nil {
+		return Message{}, fmt.Errorf("db: lock message idempotency: %w", err)
+	}
 	var existingID int64
 	err = tx.QueryRow(ctx,
 		`SELECT id FROM messages
@@ -639,6 +646,29 @@ func (d *DB) CreateMessage(ctx context.Context, p CreateMessageParams) (Message,
 		return Message{}, fmt.Errorf("db: commit message: %w", err)
 	}
 	return d.GetMessageByID(ctx, id)
+}
+
+func messageCreateLockKey(authorID, targetID int64, parentID, replyToID *int64, content string) string {
+	var b strings.Builder
+	b.WriteString("message:")
+	b.WriteString(strconv.FormatInt(authorID, 10))
+	b.WriteByte(':')
+	b.WriteString(strconv.FormatInt(targetID, 10))
+	b.WriteByte(':')
+	if parentID != nil {
+		b.WriteString(strconv.FormatInt(*parentID, 10))
+	} else {
+		b.WriteByte('-')
+	}
+	b.WriteByte(':')
+	if replyToID != nil {
+		b.WriteString(strconv.FormatInt(*replyToID, 10))
+	} else {
+		b.WriteByte('-')
+	}
+	b.WriteByte(':')
+	b.WriteString(content)
+	return b.String()
 }
 
 func messageNotificationExcerpt(content string) string {

@@ -1,0 +1,204 @@
+{{define "content"}}
+{{template "admin_nav" .}}
+
+<section class="admin-page-head">
+  <div class="admin-page-head-main">
+    <p class="admin-eyebrow">运营</p>
+    <h1 class="admin-page-title">运营看板</h1>
+    <p class="admin-subtitle">
+      只读聚合统计：用户、照片、社交、活动、麦穗与近 14 天埋点趋势。日期按 Asia/Shanghai 日界，不含个人明细或敏感字段。
+    </p>
+  </div>
+  <div class="admin-page-actions">
+    <a class="button" href="/admin/analytics">刷新</a>
+  </div>
+</section>
+
+{{template "flash" .}}
+
+<section class="admin-section" aria-labelledby="analytics-users">
+  <div class="admin-section-head">
+    <div class="admin-section-head-main">
+      <h2 class="admin-section-title" id="analytics-users">用户</h2>
+      <p class="admin-section-desc">状态按账号业务状态与登录状态统计；新增按 created_at 落在近 7 / 30 个自然日（含今日）。</p>
+    </div>
+    <span class="admin-section-meta">共 {{.Data.Users.Total}} 人</span>
+  </div>
+  <div class="admin-stat-grid">
+    <div class="admin-stat" data-analytics="users-total">
+      <span class="admin-stat-icon" aria-hidden="true">{{template "admin_icon_users"}}</span>
+      <span class="admin-stat-number">{{.Data.Users.Total}}</span>
+      <span class="admin-stat-label">总人数</span>
+    </div>
+    <div class="admin-stat" data-analytics="users-active">
+      <span class="admin-stat-icon" aria-hidden="true">{{template "admin_icon_check"}}</span>
+      <span class="admin-stat-number">{{.Data.Users.Active}}</span>
+      <span class="admin-stat-label">已通过</span>
+    </div>
+    <div class="admin-stat" data-analytics="users-pending">
+      <span class="admin-stat-icon" aria-hidden="true">{{template "admin_icon_clock"}}</span>
+      <span class="admin-stat-number{{if gt .Data.Users.Pending 0}} is-warn{{end}}">{{.Data.Users.Pending}}</span>
+      <span class="admin-stat-label">待审核</span>
+    </div>
+    <div class="admin-stat" data-analytics="users-rejected">
+      <span class="admin-stat-icon" aria-hidden="true">{{template "admin_icon_flag"}}</span>
+      <span class="admin-stat-number">{{.Data.Users.Rejected}}</span>
+      <span class="admin-stat-label">已拒绝</span>
+    </div>
+    <div class="admin-stat" data-analytics="users-disabled">
+      <span class="admin-stat-icon" aria-hidden="true">{{template "admin_icon_shield"}}</span>
+      <span class="admin-stat-number">{{.Data.Users.Disabled}}</span>
+      <span class="admin-stat-label">已停用</span>
+    </div>
+    <div class="admin-stat" data-analytics="users-observer">
+      <span class="admin-stat-icon" aria-hidden="true">{{template "admin_icon_search"}}</span>
+      <span class="admin-stat-number">{{.Data.Users.Observer}}</span>
+      <span class="admin-stat-label">Observer 账号</span>
+    </div>
+    <div class="admin-stat" data-analytics="users-new-7d">
+      <span class="admin-stat-icon" aria-hidden="true">{{template "admin_icon_plus"}}</span>
+      <span class="admin-stat-number">{{.Data.Users.New7Days}}</span>
+      <span class="admin-stat-label">近 7 天新增</span>
+    </div>
+    <div class="admin-stat" data-analytics="users-new-30d">
+      <span class="admin-stat-icon" aria-hidden="true">{{template "admin_icon_plus"}}</span>
+      <span class="admin-stat-number">{{.Data.Users.New30Days}}</span>
+      <span class="admin-stat-label">近 30 天新增</span>
+    </div>
+  </div>
+</section>
+
+<section class="admin-section" aria-labelledby="analytics-content">
+  <div class="admin-section-head">
+    <div class="admin-section-head-main">
+      <h2 class="admin-section-title" id="analytics-content">资料、照片与社交</h2>
+      <p class="admin-section-desc">照片按 profile_photos 统计；喜欢按 status 枚举值分组；留言只统计「正常」状态（不含已删除）。</p>
+    </div>
+    <span class="admin-section-meta">喜欢 {{.Data.Social.LikesTotal}} 行 · 留言 {{.Data.Social.MessagesNormal}} 条</span>
+  </div>
+  <div class="admin-stat-grid">
+    <div class="admin-stat" data-analytics="photos-total">
+      <span class="admin-stat-icon" aria-hidden="true">{{template "admin_icon_photo"}}</span>
+      <span class="admin-stat-number">{{.Data.Photos.Total}}</span>
+      <span class="admin-stat-label">照片总数</span>
+    </div>
+    <div class="admin-stat" data-analytics="photos-face">
+      <span class="admin-stat-icon" aria-hidden="true">{{template "admin_icon_image"}}</span>
+      <span class="admin-stat-number">{{.Data.Photos.HasFace}}</span>
+      <span class="admin-stat-label">含人脸照片</span>
+    </div>
+    <div class="admin-stat" data-analytics="likes-total">
+      <span class="admin-stat-icon" aria-hidden="true">{{template "admin_icon_heart"}}</span>
+      <span class="admin-stat-number">{{.Data.Social.LikesTotal}}</span>
+      <span class="admin-stat-label">喜欢记录（行）</span>
+    </div>
+    <div class="admin-stat" data-analytics="messages-normal">
+      <span class="admin-stat-icon" aria-hidden="true">{{template "admin_icon_feedback"}}</span>
+      <span class="admin-stat-number">{{.Data.Social.MessagesNormal}}</span>
+      <span class="admin-stat-label">正常留言</span>
+    </div>
+  </div>
+  <div class="admin-record-meta" aria-label="喜欢按状态分布">
+    <span class="hint">喜欢按状态分布：</span>
+    {{if .Data.Social.LikesByStatus}}
+    {{range .Data.Social.LikesByStatus}}
+    <span class="admin-chip admin-chip--muted">{{.Status}} · {{.Count}}</span>
+    {{end}}
+    {{else}}
+    <span class="admin-chip admin-chip--muted">暂无喜欢记录</span>
+    {{end}}
+  </div>
+</section>
+
+<section class="admin-section" aria-labelledby="analytics-activities">
+  <div class="admin-section-head">
+    <div class="admin-section-head-main">
+      <h2 class="admin-section-title" id="analytics-activities">活动</h2>
+      <p class="admin-section-desc">报名总数排除「已取消」；已签到按 attendance 为「按时」或「迟到」统计。</p>
+    </div>
+    <span class="admin-section-meta">共 {{.Data.Activities.Total}} 个活动</span>
+  </div>
+  <div class="admin-stat-grid">
+    <div class="admin-stat" data-analytics="activities-total">
+      <span class="admin-stat-icon" aria-hidden="true">{{template "admin_icon_calendar"}}</span>
+      <span class="admin-stat-number">{{.Data.Activities.Total}}</span>
+      <span class="admin-stat-label">活动总数</span>
+    </div>
+    <div class="admin-stat" data-analytics="activities-signups">
+      <span class="admin-stat-icon" aria-hidden="true">{{template "admin_icon_users"}}</span>
+      <span class="admin-stat-number">{{.Data.Activities.Signups}}</span>
+      <span class="admin-stat-label">报名总数（不含已取消）</span>
+    </div>
+    <div class="admin-stat" data-analytics="activities-checked-in">
+      <span class="admin-stat-icon" aria-hidden="true">{{template "admin_icon_check"}}</span>
+      <span class="admin-stat-number">{{.Data.Activities.CheckedIns}}</span>
+      <span class="admin-stat-label">已签到</span>
+    </div>
+  </div>
+</section>
+
+<section class="admin-section" aria-labelledby="analytics-points">
+  <div class="admin-section-head">
+    <div class="admin-section-head-main">
+      <h2 class="admin-section-title" id="analytics-points">麦穗</h2>
+      <p class="admin-section-desc">points_ledger 账本汇总：delta 为正计入发放，delta 为负的绝对值计入消耗。</p>
+    </div>
+    <span class="admin-section-meta">流水 {{.Data.Points.Entries}} 条</span>
+  </div>
+  <div class="admin-stat-grid">
+    <div class="admin-stat" data-analytics="points-granted">
+      <span class="admin-stat-icon" aria-hidden="true">{{template "admin_icon_wheat"}}</span>
+      <span class="admin-stat-number">{{.Data.Points.Granted}}</span>
+      <span class="admin-stat-label">累计发放</span>
+    </div>
+    <div class="admin-stat" data-analytics="points-spent">
+      <span class="admin-stat-icon" aria-hidden="true">{{template "admin_icon_export"}}</span>
+      <span class="admin-stat-number">{{.Data.Points.Spent}}</span>
+      <span class="admin-stat-label">累计消耗</span>
+    </div>
+    <div class="admin-stat" data-analytics="points-entries">
+      <span class="admin-stat-icon" aria-hidden="true">{{template "admin_icon_audit"}}</span>
+      <span class="admin-stat-number">{{.Data.Points.Entries}}</span>
+      <span class="admin-stat-label">流水条数</span>
+    </div>
+  </div>
+</section>
+
+<section class="admin-section" id="analytics-events" aria-labelledby="analytics-events-title">
+  <div class="admin-section-head">
+    <div class="admin-section-head-main">
+      <h2 class="admin-section-title" id="analytics-events-title">近 14 天埋点趋势</h2>
+      <p class="admin-section-desc">按 Asia/Shanghai 自然日与 event 分组统计 track_events，最新日期在前。</p>
+    </div>
+    <span class="admin-section-meta">{{.Data.EventsFrom}} 至 {{.Data.EventsTo}}（Asia/Shanghai）· {{len .Data.Events}} 行</span>
+  </div>
+  {{if .Data.Events}}
+  <div class="admin-table-wrap">
+    <table class="admin-table admin-table--stack">
+      <thead>
+        <tr>
+          <th scope="col">日期</th>
+          <th scope="col">事件</th>
+          <th scope="col">次数</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Data.Events}}
+        <tr>
+          <td data-label="日期"><time datetime="{{.Day}}">{{.Day}}</time></td>
+          <td data-label="事件"><code>{{.Event}}</code></td>
+          <td data-label="次数"><strong>{{.Count}}</strong></td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{else}}
+  <div class="admin-empty">
+    <span class="admin-empty-icon" aria-hidden="true">{{template "admin_icon_audit"}}</span>
+    <h2 class="admin-empty-title">最近 14 天还没有埋点</h2>
+    <p>用户访问首页或进入注册页后，这里会按天汇总 page_view / join_click。</p>
+  </div>
+  {{end}}
+</section>
+{{end}}

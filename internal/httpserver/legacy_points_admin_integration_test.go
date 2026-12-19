@@ -666,6 +666,19 @@ func TestIntegrationLegacyReportHandleHTTP(t *testing.T) {
 	if got := legacyPointsAuditCount(t, env, moderator.ID, "message.report.handle"); got != 2 {
 		t.Fatalf("delete audit = %d", got)
 	}
+	// v1 SPA 处理举报也要通知举报人（同一收尾函数）：驳回=保留，删除=已删除。
+	var keptNotice, deletedNotice int
+	if err := env.pool.QueryRow(env.ctx, `
+		SELECT count(*) FILTER (WHERE body LIKE '%保留%'),
+		       count(*) FILTER (WHERE body LIKE '%删除%')
+		  FROM notifications
+		 WHERE user_id = $1 AND kind = 'report' AND title = '举报已处理'`,
+		author.ID).Scan(&keptNotice, &deletedNotice); err != nil {
+		t.Fatalf("count legacy report notifications: %v", err)
+	}
+	if keptNotice != 1 || deletedNotice != 1 {
+		t.Fatalf("legacy report notifications kept=%d deleted=%d, want 1/1", keptNotice, deletedNotice)
+	}
 }
 
 func assertReportStatus(t *testing.T, env *profileHTTPEnv, messageID int64, want string) {

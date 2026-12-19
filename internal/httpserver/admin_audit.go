@@ -16,12 +16,14 @@ import (
 )
 
 const (
-	adminPermAudit        = "audit.view"
-	adminPermPointsAdjust = "points.adjust"
-	adminAuditPageSize    = 100
-	adminAuditExportBatch = 1000
-	adminAuditExportMax   = 10000
-	adminAuditMetaRunes   = 200
+	adminPermAudit          = "audit.view"
+	adminPermPointsAdjust   = "points.adjust"
+	adminAuditPageSize      = 100
+	adminAuditExportBatch   = 1000
+	adminAuditExportMax     = 10000
+	adminAuditMetaRunes     = 200
+	adminAuditMaxPage       = 100000
+	adminAuditFilterMaxRune = 100
 )
 
 // The console renders audit time in China Standard Time. Date filters use the
@@ -120,6 +122,12 @@ func (a *App) handleAdminAuditPage(w http.ResponseWriter, r *http.Request, acces
 		data.NextURL = adminAuditPageURL(form, data.Page+1)
 	}
 
+	a.audit(r, &access.User.ID, "admin.audit.view", "audit", "", map[string]any{
+		"page":        data.Page,
+		"returned":    len(data.Rows),
+		"total":       data.Total,
+		"filter_keys": adminAuditFilterSummary(form),
+	})
 	a.render(w, r, http.StatusOK, "admin_audit", PageData{
 		Title:     "审计日志",
 		User:      &access.User,
@@ -131,11 +139,13 @@ func (a *App) handleAdminAuditPage(w http.ResponseWriter, r *http.Request, acces
 }
 
 func (a *App) handleAdminAuditCSV(w http.ResponseWriter, r *http.Request, access adminAccess) {
-	filter, _, _ := parseAdminAuditFilter(r)
+	filter, form, _ := parseAdminAuditFilter(r)
 	filter.Limit = adminAuditExportBatch
+	maxRows := a.adminAuditExportLimit()
 
 	entries := make([]db.AdminAuditEntry, 0, adminAuditPageSize)
-	for len(entries) < adminAuditExportMax {
+	truncated := false
+	for len(entries) < maxRows {
 		filter.Offset = len(entries)
 		batch, err := a.db.ListAdminAudit(r.Context(), filter)
 		if err != nil {
@@ -146,15 +156,37 @@ func (a *App) handleAdminAuditCSV(w http.ResponseWriter, r *http.Request, access
 		if len(batch) == 0 {
 			break
 		}
-		remaining := adminAuditExportMax - len(entries)
+		remaining := maxRows - len(entries)
 		if len(batch) > remaining {
 			batch = batch[:remaining]
+			truncated = true
 		}
 		entries = append(entries, batch...)
 		if len(batch) < filter.Limit {
 			break
 		}
 	}
+	// 正好达到上限时再探一条，区分“刚好 10000 条”和“被截断”。
+	if !truncated && len(entries) >= maxRows {
+		probe := filter
+		probe.Limit = 1
+		probe.Offset = maxRows
+		more, err := a.db.ListAdminAudit(r.Context(), probe)
+		if err != nil {
+			a.logger(r).Warn("audit export truncation probe failed", "error", err)
+		} else if len(more) > 0 {
+			truncated = true
+		}
+	}
+	if truncated {
+		w.Header().Set("X-Audit-Truncated", "1")
+		a.logger(r).Warn("audit export truncated", "limit", maxRows)
+	}
+	a.audit(r, &access.User.ID, "admin.audit.export", "audit", "", map[string]any{
+		"exported":    len(entries),
+		"truncated":   truncated,
+		"filter_keys": adminAuditFilterSummary(form),
+	})
 
 	now := a.clock.Now().In(adminAuditLocation)
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
@@ -182,16 +214,16 @@ func (a *App) handleAdminAuditCSV(w http.ResponseWriter, r *http.Request, access
 			actorUserID = strconv.FormatInt(*entry.ActorUserID, 10)
 		}
 		record := []string{
-			strconv.FormatInt(entry.ID, 10),
-			entry.CreatedAt.In(adminAuditLocation).Format("2006-01-02 15:04:05"),
-			actorUserID,
-			entry.ActorLegacyID,
-			entry.ActorName,
-			entry.Action,
-			entry.TargetType,
-			entry.TargetID,
-			entry.IP,
-			adminAuditMetadataJSON(entry.Metadata),
+			sanitizeAdminAuditCSVCell(strconv.FormatInt(entry.ID, 10)),
+			sanitizeAdminAuditCSVCell(entry.CreatedAt.In(adminAuditLocation).Format("2006-01-02 15:04:05")),
+			sanitizeAdminAuditCSVCell(actorUserID),
+			sanitizeAdminAuditCSVCell(entry.ActorLegacyID),
+			sanitizeAdminAuditCSVCell(entry.ActorName),
+			sanitizeAdminAuditCSVCell(entry.Action),
+			sanitizeAdminAuditCSVCell(entry.TargetType),
+			sanitizeAdminAuditCSVCell(entry.TargetID),
+			sanitizeAdminAuditCSVCell(entry.IP),
+			sanitizeAdminAuditCSVCell(adminAuditMetadataJSON(entry.Metadata)),
 		}
 		if err := cw.Write(record); err != nil {
 			a.logger(r).Debug("write audit csv row failed", "error", err)
@@ -209,18 +241,74 @@ func adminAuditPageNumber(raw string) int {
 	if err != nil || page <= 0 {
 		return 1
 	}
+	if page > adminAuditMaxPage {
+		return adminAuditMaxPage
+	}
 	return page
+}
+
+func clipAdminAuditFilterValue(raw string) string {
+	value := strings.TrimSpace(raw)
+	if utf8.RuneCountInString(value) <= adminAuditFilterMaxRune {
+		return value
+	}
+	return string([]rune(value)[:adminAuditFilterMaxRune])
+}
+
+// sanitizeAdminAuditCSVCell neutralises spreadsheet formula injection
+// (e.g. =cmd|..., +SUM(...), @...) before writing untrusted text to CSV.
+func sanitizeAdminAuditCSVCell(value string) string {
+	if value == "" {
+		return value
+	}
+	switch value[0] {
+	case '=', '+', '-', '@', '\t', '\r':
+		return "'" + value
+	}
+	return value
+}
+
+// adminAuditFilterSummary records which filters were active without copying
+// their values (actor/target filters may contain phone numbers or names).
+func adminAuditFilterSummary(form adminAuditFilterForm) []string {
+	keys := make([]string, 0, 6)
+	if form.Actor != "" {
+		keys = append(keys, "actor")
+	}
+	if form.Action != "" {
+		keys = append(keys, "action")
+	}
+	if form.TargetType != "" {
+		keys = append(keys, "target_type")
+	}
+	if form.TargetID != "" {
+		keys = append(keys, "target_id")
+	}
+	if form.From != "" {
+		keys = append(keys, "from")
+	}
+	if form.To != "" {
+		keys = append(keys, "to")
+	}
+	return keys
+}
+
+func (a *App) adminAuditExportLimit() int {
+	if a.auditExportMax > 0 {
+		return a.auditExportMax
+	}
+	return adminAuditExportMax
 }
 
 func parseAdminAuditFilter(r *http.Request) (db.AdminAuditFilter, adminAuditFilterForm, []string) {
 	q := r.URL.Query()
 	form := adminAuditFilterForm{
-		Actor:      strings.TrimSpace(q.Get("actor")),
-		Action:     strings.TrimSpace(q.Get("action")),
-		TargetType: strings.TrimSpace(q.Get("target_type")),
-		TargetID:   strings.TrimSpace(q.Get("target_id")),
-		From:       strings.TrimSpace(q.Get("from")),
-		To:         strings.TrimSpace(q.Get("to")),
+		Actor:      clipAdminAuditFilterValue(q.Get("actor")),
+		Action:     clipAdminAuditFilterValue(q.Get("action")),
+		TargetType: clipAdminAuditFilterValue(q.Get("target_type")),
+		TargetID:   clipAdminAuditFilterValue(q.Get("target_id")),
+		From:       clipAdminAuditFilterValue(q.Get("from")),
+		To:         clipAdminAuditFilterValue(q.Get("to")),
 	}
 	filter := db.AdminAuditFilter{
 		Actor:      form.Actor,

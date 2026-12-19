@@ -31,8 +31,13 @@ func TestIntegrationAdminPrivilegeBoundaries(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create pending user: %v", err)
 	}
+	peerReviewer, err := database.UpsertLegacyUser(ctx,
+		"U-ADMPRIV-PEER-"+randomHTTPDigits(t, 10), "1"+randomHTTPDigits(t, 10), "同级审核员")
+	if err != nil {
+		t.Fatalf("create peer reviewer: %v", err)
+	}
 
-	ids := []int64{super.ID, admin.ID, admin2.ID, reviewer.ID, activePlain.ID, pendingPlain.ID}
+	ids := []int64{super.ID, admin.ID, admin2.ID, reviewer.ID, activePlain.ID, pendingPlain.ID, peerReviewer.ID}
 	t.Cleanup(func() {
 		_, _ = pool.Exec(context.Background(), `DELETE FROM users WHERE id = ANY($1)`, ids)
 	})
@@ -47,6 +52,7 @@ func TestIntegrationAdminPrivilegeBoundaries(t *testing.T) {
 	assign(admin, "admin")
 	assign(admin2, "admin")
 	assign(reviewer, "reviewer")
+	assign(peerReviewer, "reviewer")
 
 	superClient := loginMessageClient(t, database, server, super)
 	adminClient := loginMessageClient(t, database, server, admin)
@@ -202,6 +208,26 @@ func TestIntegrationAdminPrivilegeBoundaries(t *testing.T) {
 		t.Fatalf("reviewer approve pending status = %d body=%s", resp.StatusCode, readBody(t, resp))
 	}
 	resp.Body.Close()
+
+	// 同级管理角色保护：reviewer 不能 approve/reject 同为 reviewer 的待审核账号，
+	// 只有 super_admin 可以；普通 pending 账号（上面）仍可由 reviewer 审核。
+	for _, action := range []string{"approve", "reject"} {
+		resp = reviewerClient.postJSON("/api/admin/users/"+strconv.FormatInt(peerReviewer.ID, 10)+"/"+action,
+			reviewerClient.csrfCookie(), map[string]any{"note": "同级越权"})
+		body := readBody(t, resp)
+		if resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("reviewer %s peer status = %d body=%s", action, resp.StatusCode, body)
+		}
+		if code := decodeAPIErrorFromBody(t, body); code.Code != "target_admin_forbidden" {
+			t.Fatalf("reviewer %s peer code = %q", action, code.Code)
+		}
+	}
+	resp = superClient.postJSON("/api/admin/users/"+strconv.FormatInt(peerReviewer.ID, 10)+"/approve",
+		superClient.csrfCookie(), map[string]any{"note": "最高管理员通过"})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("super approve peer reviewer status = %d body=%s", resp.StatusCode, readBody(t, resp))
+	}
+	resp.Body.Close()
 	resp = adminClient.postJSON("/api/admin/users/"+strconv.FormatInt(activePlain.ID, 10)+"/approve",
 		adminClient.csrfCookie(), map[string]any{})
 	if resp.StatusCode != http.StatusConflict {
@@ -237,4 +263,15 @@ func TestIntegrationAdminPrivilegeBoundaries(t *testing.T) {
 	if !strings.Contains(targetRoles, "admin") {
 		t.Fatalf("admin reset audit target_roles = %q", targetRoles)
 	}
+}
+
+func decodeAPIErrorFromBody(t *testing.T, body string) apiError {
+	t.Helper()
+	var payload struct {
+		Error apiError `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(body), &payload); err != nil {
+		t.Fatalf("decode api error body %q: %v", body, err)
+	}
+	return payload.Error
 }

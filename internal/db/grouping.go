@@ -27,6 +27,11 @@ var (
 	ErrGroupModeConflict    = errors.New("db: one-to-one mode is active")
 	ErrGroupEmpty           = errors.New("db: algorithm produced no groups")
 	ErrGroupSelectionAbsent = errors.New("db: no grouping selection")
+	// ErrGroupSelectionClosed covers attempts to change choices after results
+	// already exist. It unwraps to both ErrGroupAlreadyDone (for callers/tests)
+	// and ErrActivityNotOpen so the user-side HTTP mapping reuses the existing
+	// 409 activity_not_open response without a new product error code.
+	ErrGroupSelectionClosed = fmt.Errorf("%w: %w", ErrGroupAlreadyDone, ErrActivityNotOpen)
 )
 
 // GroupChoiceError carries the offending zero-based choice position.
@@ -284,7 +289,13 @@ func selectionGate(activity Activity, now time.Time) error {
 // present. It uses the same rule as the legacy endpoints: non-cancelled signup
 // plus a checked-in attendance value.
 func (d *DB) loadSignupGate(ctx context.Context, activity Activity, userID int64) (Signup, error) {
-	signup, err := d.GetSignup(ctx, activity.ID, userID)
+	return loadSignupGateQ(ctx, d.pool, activity, userID)
+}
+
+func loadSignupGateQ(ctx context.Context, q groupTxQuerier, activity Activity, userID int64) (Signup, error) {
+	signup, err := scanSignup(q.QueryRow(ctx,
+		"SELECT "+signupColumns+` FROM signups WHERE activity_id = $1 AND user_id = $2`,
+		activity.ID, userID))
 	if errors.Is(err, ErrNotSignedUp) {
 		return Signup{}, ErrGroupNotSignedUp
 	}
@@ -301,8 +312,12 @@ func (d *DB) loadSignupGate(ctx context.Context, activity Activity, userID int64
 }
 
 func (d *DB) loadViewerGender(ctx context.Context, userID int64) (string, error) {
+	return loadViewerGenderQ(ctx, d.pool, userID)
+}
+
+func loadViewerGenderQ(ctx context.Context, q groupTxQuerier, userID int64) (string, error) {
 	var gender string
-	err := d.pool.QueryRow(ctx, `SELECT COALESCE(gender, '') FROM users WHERE id = $1`, userID).
+	err := q.QueryRow(ctx, `SELECT COALESCE(gender, '') FROM users WHERE id = $1`, userID).
 		Scan(&gender)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrNotFound
@@ -424,18 +439,41 @@ func (d *DB) GroupStatusForUser(ctx context.Context, userID int64, activityRef s
 	return status, nil
 }
 
-// SelectGroupChoices stores exactly seven unique candidates. The unique
-// constraint plus ON CONFLICT makes double submits idempotent.
+// SelectGroupChoices stores exactly seven unique candidates. It runs in one
+// transaction under the grouping advisory lock + activity row lock, so it
+// serialises with RunGrouping/ResetGrouping and concurrent submits. Once any
+// grouping/one-to-one results exist, choices are locked.
 func (d *DB) SelectGroupChoices(ctx context.Context, userID int64, activityRef string,
 	choices []int64) (GroupSelection, error) {
-	activity, err := d.GetActivity(ctx, activityRef)
+	tx, err := d.pool.Begin(ctx)
+	if err != nil {
+		return GroupSelection{}, fmt.Errorf("db: begin group selection: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	activity, err := d.lockActivityTx(ctx, tx, activityRef, DefaultGroupLockTimeout)
 	if err != nil {
 		return GroupSelection{}, err
 	}
 	if err := selectionGate(activity, time.Now()); err != nil {
 		return GroupSelection{}, err
 	}
-	if _, err := d.loadSignupGate(ctx, activity, userID); err != nil {
+	// 结果一旦生成，志愿即锁定：同时检查状态字段与两张结果表，避免手工改状态
+	// 或历史数据导致漏判。
+	resultsExist := activity.GroupStatus == "已完成" ||
+		activity.OnetooneStatus == OnetooneStatusDone
+	if !resultsExist {
+		if err := tx.QueryRow(ctx,
+			`SELECT EXISTS (SELECT 1 FROM group_results WHERE activity_id = $1)
+			     OR EXISTS (SELECT 1 FROM onetoone_results WHERE activity_id = $1)`,
+			activity.ID).Scan(&resultsExist); err != nil {
+			return GroupSelection{}, fmt.Errorf("db: check existing grouping results: %w", err)
+		}
+	}
+	if resultsExist {
+		return GroupSelection{}, ErrGroupSelectionClosed
+	}
+	if _, err := loadSignupGateQ(ctx, tx, activity, userID); err != nil {
 		return GroupSelection{}, err
 	}
 	if len(choices) != 7 {
@@ -452,7 +490,7 @@ func (d *DB) SelectGroupChoices(ctx context.Context, userID int64, activityRef s
 		seen[id] = true
 	}
 
-	gender, err := d.loadViewerGender(ctx, userID)
+	gender, err := loadViewerGenderQ(ctx, tx, userID)
 	if err != nil {
 		return GroupSelection{}, err
 	}
@@ -460,7 +498,7 @@ func (d *DB) SelectGroupChoices(ctx context.Context, userID int64, activityRef s
 	if target == "" {
 		return GroupSelection{}, &GroupChoiceError{Index: 0, Err: ErrGroupChoiceInvalid}
 	}
-	rows, err := d.pool.Query(ctx,
+	rows, err := tx.Query(ctx,
 		`SELECT u.id
 		   FROM signups s
 		   JOIN users u ON u.id = s.user_id
@@ -474,15 +512,16 @@ func (d *DB) SelectGroupChoices(ctx context.Context, userID int64, activityRef s
 	if err != nil {
 		return GroupSelection{}, fmt.Errorf("db: list group candidate ids: %w", err)
 	}
-	defer rows.Close()
 	allowed := make(map[int64]bool)
 	for rows.Next() {
 		var id int64
 		if err := rows.Scan(&id); err != nil {
+			rows.Close()
 			return GroupSelection{}, fmt.Errorf("db: scan group candidate id: %w", err)
 		}
 		allowed[id] = true
 	}
+	rows.Close()
 	if err := rows.Err(); err != nil {
 		return GroupSelection{}, fmt.Errorf("db: iterate group candidate ids: %w", err)
 	}
@@ -492,19 +531,37 @@ func (d *DB) SelectGroupChoices(ctx context.Context, userID int64, activityRef s
 		}
 	}
 
+	// 下一轮志愿所属轮次：沿用已有结果的最大轮次 + 1（无结果时为 1）。
+	var nextRound int
+	if err := tx.QueryRow(ctx,
+		`SELECT COALESCE(MAX(round), 0) + 1 FROM (
+		   SELECT round FROM group_results WHERE activity_id = $1
+		   UNION ALL
+		   SELECT round FROM onetoone_results WHERE activity_id = $1
+		 ) rounds`, activity.ID).Scan(&nextRound); err != nil {
+		return GroupSelection{}, fmt.Errorf("db: load next grouping round: %w", err)
+	}
 	encoded, err := json.Marshal(choices)
 	if err != nil {
 		return GroupSelection{}, fmt.Errorf("db: encode grouping choices: %w", err)
 	}
-	return scanGroupSelection(d.pool.QueryRow(ctx,
+	selection, err := scanGroupSelection(tx.QueryRow(ctx,
 		`INSERT INTO group_selections (activity_id, selector_id, gender, choices, round, updated_at)
-		 VALUES ($1, $2, $3, $4, 1, now())
+		 VALUES ($1, $2, $3, $4, $5, now())
 		 ON CONFLICT (activity_id, selector_id) DO UPDATE
 		   SET gender = EXCLUDED.gender,
 		       choices = EXCLUDED.choices,
+		       round = EXCLUDED.round,
 		       updated_at = now()
 		 RETURNING `+groupSelectionColumns,
-		activity.ID, userID, gender, encoded))
+		activity.ID, userID, gender, encoded, nextRound))
+	if err != nil {
+		return GroupSelection{}, fmt.Errorf("db: upsert group selection: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return GroupSelection{}, fmt.Errorf("db: commit group selection: %w", err)
+	}
+	return selection, nil
 }
 
 func scanGroupMember(row rowScanner) (GroupMember, error) {

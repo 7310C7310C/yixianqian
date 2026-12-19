@@ -41,7 +41,9 @@ body.admin-shell {
   --adm-danger: #b3261e;
   --adm-danger-soft: #fdecec;
   --adm-danger-line: #f0c9c9;
+  --adm-danger-wash: #fdecea;   /* 错误提示/临时密码失败态底色（深色下走深红，不回落浅色） */
   --adm-info: #0055d4;
+  --adm-line: var(--adm-border); /* 历史别名：统一走主题边框 token */
   --adm-info-soft: #e8f1ff;
 
   /* 尺寸 */
@@ -140,7 +142,9 @@ html.yxq-embed-dark body.admin-shell {
   --adm-danger: #ff7a85;
   --adm-danger-soft: #3a1f22;
   --adm-danger-line: #5a2a30;
+  --adm-danger-wash: #3a1f22;
   --adm-info: #7ab0ff;
+  --adm-line: #3a3a3e;
   --adm-info-soft: #1a2636;
   --adm-shadow: none;
   --adm-shadow-pop: 0 8px 28px rgba(0, 0, 0, .45);
@@ -151,6 +155,25 @@ html.yxq-embed-dark body.admin-shell {
 html.yxq-embed-dark body.admin-shell .admin-table th {
   background: var(--adm-surface-2);
   color: var(--adm-muted);
+}
+
+/* 深色模式语义化底色：hover/count/二维码/临时密码错误态都走 token，避免固定浅色亮块 */
+html.yxq-embed-dark body.admin-shell .admin-tab-count,
+html.yxq-embed-dark body.admin-shell .admin-chip-count {
+  background: rgba(255, 255, 255, .12);
+}
+
+html.yxq-embed-dark body.admin-shell .admin-tabbar {
+  box-shadow: none;
+}
+
+html.yxq-embed-dark body.admin-shell .admin-angel-qr img {
+  background: var(--adm-surface);
+}
+
+html.yxq-embed-dark body.admin-shell .admin-temp-inline.is-error {
+  border-color: var(--adm-danger);
+  background: var(--adm-danger-wash);
 }
 
 html.yxq-embed-dark body.admin-shell .alert-error,
@@ -1077,7 +1100,7 @@ body.admin-shell .pill-warn {
 
 .admin-tab:hover {
   color: var(--adm-brand-strong);
-  background: rgba(255, 255, 255, .6);
+  background: var(--adm-surface);
 }
 
 .admin-tab[aria-selected="true"] {
@@ -3619,7 +3642,7 @@ body.admin-shell .admin-form-grid.admin-audit-filter {
   height: auto;
   border: 1px solid var(--adm-line);
   border-radius: 12px;
-  background: #fff;
+  background: var(--adm-surface);
 }
 
 .admin-angel-qr .hint {
@@ -3633,4 +3656,48 @@ body.admin-shell .admin-form-grid.admin-audit-filter {
   max-height: 120px;
   margin-top: 6px;
   border-radius: 8px;
+}
+
+
+/* --------------------------------------------------------------------------
+   管理台轻提示 & 复制兜底（CSP style-src 'self'：只走 class，不用 inline style）
+   -------------------------------------------------------------------------- */
+.admin-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  z-index: 9999;
+  max-width: calc(100vw - 32px);
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--adm-text-strong);
+  color: var(--adm-surface);
+  font-size: 13px;
+  line-height: 1.5;
+  box-shadow: var(--adm-shadow-pop);
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 8px);
+  transition: opacity .16s ease, transform .16s ease;
+}
+
+.admin-toast.is-show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.admin-copy-proxy {
+  position: fixed;
+  left: -9999px;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-toast {
+    transition: none;
+  }
 }

@@ -560,12 +560,19 @@ func (a *App) requireUserHTML(w http.ResponseWriter, r *http.Request) (db.User, 
 		return u, true
 	}
 	// 管理台只在同源 iframe 内使用；但 iframe 内跳 /login 会被
-	// frame-ancestors 'none' 拒绝，留下空白 overlay。仅在「带了会话 cookie 但
-	// 已失效」（会话过期/被撤销）时渲染管理台错误页；从未登录的无 cookie
-	// 请求保持登录跳转语义（CLI/测试同样适用）。
-	if isAdminPagePath(r.URL.Path) && isEmbeddedAdminRequest(r) {
-		if _, err := r.Cookie(a.cfg.SessionCookieName); err == nil && a.cfg.SessionCookieName != "" {
-			a.renderAdminError(w, r, http.StatusUnauthorized, "登录已过期", "登录状态已失效，请重新登录后再打开管理台。")
+	// frame-ancestors 'none' 拒绝，留下空白 overlay。iframe 请求（含缺 cookie
+	// 或会话过期/被撤销）都渲染管理台错误页并提供 Relogin 链接；
+	// ?embed=1 但无 Sec-Fetch-Dest 的旧客户端仅在带失效 cookie 时渲染，
+	// 顶层/CLI 无 cookie 请求仍保持 303 登录跳转语义。
+	if isAdminPagePath(r.URL.Path) {
+		_, cookieErr := r.Cookie(a.cfg.SessionCookieName)
+		hasCookie := cookieErr == nil && a.cfg.SessionCookieName != ""
+		if r.Header.Get("Sec-Fetch-Dest") == "iframe" || (isEmbeddedAdminRequest(r) && hasCookie) {
+			title, message := "需要登录", "请先登录后再打开管理台。"
+			if hasCookie {
+				title, message = "登录已过期", "登录状态已失效，请重新登录后再打开管理台。"
+			}
+			a.renderAdminError(w, r, http.StatusUnauthorized, title, message)
 			return db.User{}, false
 		}
 	}

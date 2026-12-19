@@ -1,15 +1,15 @@
 {
   "source": {
     "path": "app.css",
-    "bytes": 125625,
-    "sha256": "5d5af0d1e1926e71cb221be48b3ff0849241a82cb6f877925a2b9ebf8d02b67b"
+    "bytes": 129073,
+    "sha256": "e76f3cb02d8c2708054f7e97537b7840fdb12a4f5ca69dd5eab7aec893136c15"
   },
   "critical": {
     "path": "app.critical.css",
-    "bytes": 34792,
-    "gzip_bytes": 8676,
-    "sha256": "d062a53c49a993c61f3286c0f15bf3a664e51bcd40d7f2a934d5ea96b618a9c8",
-    "blocks": 307
+    "bytes": 35790,
+    "gzip_bytes": 8901,
+    "sha256": "204c2fce07054f7172423d16b9b5807af2fc62526766a654e229c0d4eccd7c5d",
+    "blocks": 312
   },
   "keep_prefixes": [
     ":root",

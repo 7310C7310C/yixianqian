@@ -462,9 +462,8 @@ func adminPointsLedgerURL(data *adminPointsPageData, page int) string {
 
 func (a *App) loadAdminPointsInvites(r *http.Request, data *adminPointsPageData, q url.Values) error {
 	ctx := r.Context()
-	if _, _, err := a.db.SettleDueInvites(ctx, 200); err != nil {
-		a.logger(r).Warn("settle due invites before admin list failed", "error", err)
-	}
+	// GET 只读：到期的邀请确认由 cmd/server 的启动补跑 + 整点 inviteLoop 结算，
+	// 管理页列表不在 GET 中写库。
 	data.InviteStatus = normalizeAdminPointsInviteStatus(q.Get("status"))
 	data.InviteStatuses = adminPointsInviteStatusOptions()
 	counts, err := a.db.AdminInviteCounts(ctx)

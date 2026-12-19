@@ -14,7 +14,7 @@
         </div>
         <div class="activity-desc">{{ act.description || '暂无描述' }}</div>
         <div style="font-size:13px; color:#48484a;">{{ activityListTime(act) }}</div>
-        <div style="font-size:13px; color:#969799;">📍 {{ act.location || '待定' }}</div>
+        <div style="font-size:13px; color:var(--yxq-muted-ink);">📍 {{ act.location || '待定' }}</div>
         <div class="signup-bar" v-if="showSignupInfo">
           <div class="signup-count" v-if="showSignupInfo">已报名 <b>{{ act.current_signup }}</b>/{{ act.max_signup || '不限' }}</div>
           <van-icon name="arrow" color="#c8c9cc" />

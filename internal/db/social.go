@@ -593,6 +593,16 @@ func (d *DB) listLikeQuotaRecords(ctx context.Context, userID int64) ([]LikeReco
 
 func insertNotificationTx(ctx context.Context, tx pgx.Tx, userID int64,
 	kind, title, body, link string, payload map[string]any, eventKey string) error {
+	// 唯一索引建在 (user_id, payload->>'event_key') 上，调用方即使忘了把 key
+	// 放进 payload，也在这里补齐，避免去重目标为 NULL 而失效。
+	if eventKey != "" {
+		cloned := make(map[string]any, len(payload)+1)
+		for k, v := range payload {
+			cloned[k] = v
+		}
+		cloned["event_key"] = eventKey
+		payload = cloned
+	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return fmt.Errorf("db: marshal notification payload: %w", err)
@@ -600,15 +610,12 @@ func insertNotificationTx(ctx context.Context, tx pgx.Tx, userID int64,
 	_, err = tx.Exec(ctx,
 		`WITH inserted AS (
 		   INSERT INTO notifications (user_id, kind, title, body, link, payload)
-		   SELECT $1, $2, $3, $4, $5, $6::jsonb
-		   WHERE NOT EXISTS (
-		     SELECT 1 FROM notifications
-		     WHERE user_id = $1 AND payload->>'event_key' = $7
-		   )
+		   VALUES ($1, $2, $3, $4, $5, $6::jsonb)
+		   ON CONFLICT (user_id, (payload->>'event_key')) DO NOTHING
 		   RETURNING user_id
 		 )
-		 SELECT pg_notify($8, user_id::text) FROM inserted`,
-		userID, kind, title, body, link, string(raw), eventKey, NotificationChannel)
+		 SELECT pg_notify($7, user_id::text) FROM inserted`,
+		userID, kind, title, body, link, string(raw), NotificationChannel)
 	if err != nil {
 		return fmt.Errorf("db: create notification: %w", err)
 	}

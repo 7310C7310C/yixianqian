@@ -11,7 +11,7 @@
       <span v-for="r in onetooneResult.rounds" :key="r" class="round-tab" :class="{active: r === onetooneResult.round}" @click="switchOnetooneRound(r)">第{{r}}轮</span>
     </div>
     <div class="group-result-header" v-if="onetooneResult.count">
-      <div style="color:#969799; font-size:14px;">你的必聊名单<template v-if="onetooneResult.round"> · 第{{onetooneResult.round}}轮</template></div>
+      <div style="color:var(--yxq-muted-ink); font-size:14px;">你的必聊名单<template v-if="onetooneResult.round"> · 第{{onetooneResult.round}}轮</template></div>
       <div class="group-number">{{ onetooneResult.count }} 人</div>
     </div>
     <van-empty v-else description="未找到你的必聊名单"></van-empty>

@@ -41,8 +41,8 @@ type AdminUser struct {
 	Roles         []string
 }
 
-// AdminProtected reports whether the account holds a protected admin role
-// (super_admin or admin). Such accounts may only be managed by a super admin.
+// AdminProtected reports whether the account holds any admin role. Such
+// accounts may only be managed by a super admin.
 func (u AdminUser) AdminProtected() bool { return adminRolesProtected(u.Roles) }
 
 // AdminUserFilter narrows and pages the admin user list.
@@ -53,14 +53,11 @@ type AdminUserFilter struct {
 	Offset int
 }
 
-// adminRolesProtected reports whether any role is super_admin or admin.
+// adminRolesProtected reports whether the target holds any admin role. Every
+// admin role (including reviewer) is protected from same-level or lower
+// management: only super_admin may approve/reject/disable/reset it.
 func adminRolesProtected(roles []string) bool {
-	for _, role := range roles {
-		if role == adminSuperAdminRoleCode || role == adminRoleCode {
-			return true
-		}
-	}
-	return false
+	return len(roles) > 0
 }
 
 // AdminUserCounts summarises account statuses for the admin dashboard.

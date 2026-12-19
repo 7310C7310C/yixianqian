@@ -16,8 +16,15 @@
     <div class="card-top-left">
       <div class="card-counter">{{ cards.length ? (cardsStart + cardIndex + 1) + ' / ' + (cardsTotal || cards.length) : '0 / 0' }}</div>
     </div>
-    <div class="filter-btn" :class="{active: hasActiveFilter}" @click="showFilter=true">⚙ 筛选</div>
-    <van-empty v-if="!cards.length" :description="hasActiveFilter ? '没有符合筛选条件的人，试试调整筛选' : '暂时没有可推荐的人了～'"></van-empty>
+    <div class="filter-btn" :class="{active: hasActiveFilter}" role="button" tabindex="0" aria-label="打开筛选" @click="showFilter=true" @keydown.enter.prevent="showFilter=true" @keydown.space.prevent="showFilter=true">⚙ 筛选</div>
+    <div v-if="cardsLoadError && cards.length" class="cards-load-error" role="alert">
+      <span>{{ cardsLoadError }}</span>
+      <button type="button" @click="loadCards(true)">重试</button>
+    </div>
+    <van-empty v-if="!cards.length && cardsLoadError" :description="cardsLoadError">
+      <van-button type="primary" color="#ff6b81" round size="small" @click="loadCards(true)">重新加载</van-button>
+    </van-empty>
+    <van-empty v-else-if="!cards.length" :description="hasActiveFilter ? '没有符合筛选条件的人，试试调整筛选' : '暂时没有可推荐的人了～'"></van-empty>
     <template v-else>
     <div v-if="currentCard" class="swipe-card" :key="cardIndex"
       :class="slideDir === 'right' ? 'slide-in-right' : (slideDir === 'left' ? 'slide-in-left' : '')"
@@ -33,11 +40,11 @@
                 :loading="(i === photoIndex || i === photoIndex + 1) ? 'eager' : 'lazy'" decoding="async"
                 :fetchpriority="(cardIndex === 0 && i === 0) ? 'high' : 'auto'"
                 :style="photoPositions[i] ? { objectPosition: photoPositions[i] } : null"
-                @load="onPhotoLoad($event, i); recalcPhotoPosition($event, i)" @error="onPhotoError($event); retryImg($event, 2)">
+                @load="onPhotoLoad($event, i); recalcPhotoPosition($event, i)" @error="onPhotoError($event); retryImg($event, 2, ()=>{ $event.target.style.visibility='hidden' })">
               <img v-if="sharpPhotos[cardIndex + ':' + i]" :src="photoSrc(i)" :srcset="photoSrc(i).indexOf('size=thumb') >= 0 ? (cardIndex === 0 && i === 0 ? photoSrc(i).replace('size=thumb', 'size=hero') + ' 420w, ' : '') + photoSrc(i) + ' 512w, ' + photoSrc(i) + '&w=768 768w, ' + photoSrc(i) + '&w=1024 1024w' : null"
                 sizes="min(96vw, 420px)" class="card-photo-sharp" :class="{ready: sharpReady[cardIndex + ':' + i]}" alt="" decoding="async"
                 :style="photoPositions[i] ? { objectPosition: photoPositions[i] } : null"
-                @load="onSharpLoad(cardIndex, i)">
+                @load="onSharpLoad(cardIndex, i)" @error="retryImg($event, 2, ()=>{ $event.target.style.visibility='hidden' })">
             </div>
             <div v-else class="card-photo-item card-photo-ghost"></div>
           </template>
@@ -49,8 +56,8 @@
         <div class="card-photo-overlay">
           <div class="card-overlay-box">
             <div class="card-overlay-text">
-              <div v-if="currentCard.is_self" style="margin-bottom:6px;"><span style="background:#ff6b81;color:#fff;font-size:11px;padding:3px 9px;border-radius:999px;">这是你 · 他人视角</span></div>
-              <div v-else-if="currentCard.recommended" style="margin-bottom:6px;"><span style="background:#ffb020;color:#fff;font-size:11px;padding:3px 9px;border-radius:999px;">推荐</span></div>
+              <div v-if="currentCard.is_self" style="margin-bottom:6px;"><span style="background:var(--yxq-brand-solid);color:#fff;font-size:11px;padding:3px 9px;border-radius:999px;">这是你 · 他人视角</span></div>
+              <div v-else-if="currentCard.recommended" style="margin-bottom:6px;"><span style="background:#ffb020;color:#3a2a00;font-size:11px;padding:3px 9px;border-radius:999px;">推荐</span></div>
               <div class="card-name">{{ currentCard.nickname }}
                 <span class="gender-icon">{{ currentCard.gender==='男性' ? '♂' : '♀' }}</span>
               </div>
@@ -61,9 +68,9 @@
         </div>
       </div>
       <div class="card-main" @touchstart="onCardTouchStart" @touchmove="onCardTouchMove" @touchend="onCardTouchEnd" @mousedown="onCardMouseDown" @mousemove="onCardMouseMove" @mouseup="onCardMouseUp" @mouseleave="onCardMouseLeave">
-      <div class="card-tabs">
-        <div class="card-tab" :class="{active: cardTab==='profile'}" @click="switchCardTab('profile')">资料</div>
-        <div class="card-tab" :class="{active: cardTab==='messages'}" @click="openMessageTab">留言<span v-if="currentMsgCount > 0" class="msg-count-badge">{{ currentMsgCount }}</span></div>
+      <div class="card-tabs" role="tablist" aria-label="卡片内容">
+        <div class="card-tab" role="tab" tabindex="0" :aria-selected="cardTab==='profile' ? 'true' : 'false'" :class="{active: cardTab==='profile'}" @click="switchCardTab('profile')" @keydown.enter.prevent="switchCardTab('profile')" @keydown.space.prevent="switchCardTab('profile')">资料</div>
+        <div class="card-tab" role="tab" tabindex="0" :aria-selected="cardTab==='messages' ? 'true' : 'false'" :class="{active: cardTab==='messages'}" @click="openMessageTab" @keydown.enter.prevent="openMessageTab" @keydown.space.prevent="openMessageTab">留言<span v-if="currentMsgCount > 0" class="msg-count-badge">{{ currentMsgCount }}</span></div>
       </div>
       <div class="card-info">
         <Transition :name="cardTabDir === 'left' ? 'card-tab-left' : 'card-tab-right'" mode="out-in">
@@ -89,7 +96,7 @@
               <div class="msg-item" @click="replyTo(m, m)" style="cursor:pointer;">
                 <div class="msg-head">
                   <div class="msg-avatar-sm msg-avatar-click" @click.stop="openMessageAuthor(m)" @touchstart.stop @touchend.stop>
-                    <img v-if="m.author_avatar" :src="m.author_avatar" alt="">
+                    <img v-if="m.author_avatar && !isImgFailed(m.author_avatar)" :src="m.author_avatar" alt="" @error="retryImg($event, 2, ()=>{ markImgFailed(m.author_avatar) })">
                     <span v-else class="msg-avatar-sm-fallback">{{ (m.author_nickname || '?')[0] }}</span>
                   </div>
                   <span class="msg-author">{{ m.author_nickname }} · {{ m.author_uid }}</span>
@@ -106,7 +113,7 @@
               <div v-for="r in m.replies" :key="r.id" class="msg-item msg-reply" @click="replyTo(r, m)" style="cursor:pointer;">
                 <div class="msg-head">
                   <div class="msg-avatar-sm msg-avatar-click" @click.stop="openMessageAuthor(r)" @touchstart.stop @touchend.stop>
-                    <img v-if="r.author_avatar" :src="r.author_avatar" alt="">
+                    <img v-if="r.author_avatar && !isImgFailed(r.author_avatar)" :src="r.author_avatar" alt="" @error="retryImg($event, 2, ()=>{ markImgFailed(r.author_avatar) })">
                     <span v-else class="msg-avatar-sm-fallback">{{ (r.author_nickname || '?')[0] }}</span>
                   </div>
                   <span class="msg-author">{{ r.author_nickname }} · {{ r.author_uid }}</span>

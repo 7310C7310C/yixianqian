@@ -181,8 +181,10 @@ func (d *DB) ListCardOverviewPage(ctx context.Context, viewerID int64, targetGen
 		ageMinAt, ageMaxAt, heightMin, heightMax,
 		socialNonNilStrings(f.CityValues), socialNonNilStrings(f.NativePlaceValues),
 	}
+	// 不再用 count(*) OVER() 在每行重复窗口计数：整页才补一次 COUNT，
+	// 末页（不足 limit）直接用 offset+len，越界空页才回查真实总数。
 	rows, err := d.pool.Query(ctx,
-		`SELECT u.id, u.created_at, count(*) OVER () FROM users u
+		`SELECT u.id, u.created_at FROM users u
 		 WHERE `+cardCandidateFilter+`
 		 ORDER BY u.id DESC
 		 LIMIT $19 OFFSET $20`,
@@ -192,24 +194,24 @@ func (d *DB) ListCardOverviewPage(ctx context.Context, viewerID int64, targetGen
 	}
 	defer rows.Close()
 	entries := make([]CardOverviewEntry, 0, limit)
-	total := 0
 	for rows.Next() {
-		var (
-			entry CardOverviewEntry
-			count int64
-		)
-		if err := rows.Scan(&entry.ID, &entry.CreatedAt, &count); err != nil {
+		var entry CardOverviewEntry
+		if err := rows.Scan(&entry.ID, &entry.CreatedAt); err != nil {
 			return nil, 0, fmt.Errorf("db: scan card overview: %w", err)
 		}
 		entries = append(entries, entry)
-		total = int(count)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, 0, fmt.Errorf("db: iterate card overview: %w", err)
 	}
-	// The window count disappears with an empty page (offset past the end).
-	// Callers still need the real total, so pay one cheap count only then.
-	if len(entries) == 0 {
+	total := offset + len(entries)
+	switch {
+	case len(entries) == limit:
+		if err := d.pool.QueryRow(ctx,
+			`SELECT count(*) FROM users u WHERE `+cardCandidateFilter, args...).Scan(&total); err != nil {
+			return nil, 0, fmt.Errorf("db: count card overview: %w", err)
+		}
+	case len(entries) == 0 && offset > 0:
 		if err := d.pool.QueryRow(ctx,
 			`SELECT count(*) FROM users u WHERE `+cardCandidateFilter, args...).Scan(&total); err != nil {
 			return nil, 0, fmt.Errorf("db: count card overview: %w", err)

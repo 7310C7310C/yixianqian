@@ -270,7 +270,8 @@ func TestEmbeddedPagesAllowSameOriginFraming(t *testing.T) {
 		{"/password", "SAMEORIGIN", "frame-ancestors 'self'"},
 		{"/admin", "SAMEORIGIN", "frame-ancestors 'self'"},
 		{"/admin/users", "SAMEORIGIN", "frame-ancestors 'self'"},
-		{"/app?native_admin=1&p=group_admin", "SAMEORIGIN", "frame-ancestors 'self'"},
+		// native_admin 的 framing 放宽只在 /app handler 验证管理员后生效；匿名请求保持严格。
+		{"/app?native_admin=1&p=group_admin", "DENY", "frame-ancestors 'none'"},
 		{"/", "DENY", "frame-ancestors 'none'"},
 		{"/app", "DENY", "frame-ancestors 'none'"},
 		{"/login", "DENY", "frame-ancestors 'none'"},

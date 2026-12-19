@@ -531,7 +531,7 @@ const _hoisted_9 = {
 }
 const _hoisted_10 = ["onClick"]
 const _hoisted_11 = ["onClick"]
-const _hoisted_12 = ["src"]
+const _hoisted_12 = ["src", "onError"]
 const _hoisted_13 = { key: 1 }
 const _hoisted_14 = { class: "msg-row-main" }
 const _hoisted_15 = { class: "msg-row-top" }
@@ -566,7 +566,7 @@ const _hoisted_28 = {
 }
 const _hoisted_29 = ["onClick"]
 const _hoisted_30 = ["onClick"]
-const _hoisted_31 = ["src"]
+const _hoisted_31 = ["src", "onError"]
 const _hoisted_32 = { key: 1 }
 const _hoisted_33 = { class: "msg-row-main" }
 const _hoisted_34 = { class: "msg-row-top" }
@@ -637,13 +637,14 @@ function render(_ctx, _cache) {
                           class: "msg-row-avatar",
                           onClick: _withModifiers($event => (m.author_openid && _ctx.openUserDetailFromPage(m.author_openid, 'message_inbox')), ["stop"])
                         }, [
-                          (m.author_avatar)
+                          (m.author_avatar && !_ctx.isImgFailed(m.author_avatar))
                             ? (_openBlock(), _createElementBlock("img", {
                                 key: 0,
                                 src: m.author_avatar,
                                 alt: "",
-                                loading: "lazy"
-                              }, null, 8 /* PROPS */, _hoisted_12))
+                                loading: "lazy",
+                                onError: $event => (_ctx.retryImg($event, 2, ()=>{ _ctx.markImgFailed(m.author_avatar) }))
+                              }, null, 40 /* PROPS, NEED_HYDRATION */, _hoisted_12))
                             : (_openBlock(), _createElementBlock("span", _hoisted_13, _toDisplayString((m.author_nickname || '?')[0]), 1 /* TEXT */))
                         ], 8 /* PROPS */, _hoisted_11),
                         _createElementVNode("div", _hoisted_14, [
@@ -721,13 +722,14 @@ function render(_ctx, _cache) {
                           class: "msg-row-avatar",
                           onClick: _withModifiers($event => (m.target_openid && _ctx.openUserDetailFromPage(m.target_openid, 'message_inbox')), ["stop"])
                         }, [
-                          (m.target_avatar)
+                          (m.target_avatar && !_ctx.isImgFailed(m.target_avatar))
                             ? (_openBlock(), _createElementBlock("img", {
                                 key: 0,
                                 src: m.target_avatar,
                                 alt: "",
-                                loading: "lazy"
-                              }, null, 8 /* PROPS */, _hoisted_31))
+                                loading: "lazy",
+                                onError: $event => (_ctx.retryImg($event, 2, ()=>{ _ctx.markImgFailed(m.target_avatar) }))
+                              }, null, 40 /* PROPS, NEED_HYDRATION */, _hoisted_31))
                             : (_openBlock(), _createElementBlock("span", _hoisted_32, _toDisplayString((m.target_nickname || '?')[0]), 1 /* TEXT */))
                         ], 8 /* PROPS */, _hoisted_30),
                         _createElementVNode("div", _hoisted_33, [
@@ -771,7 +773,7 @@ const _hoisted_4 = {
 }
 const _hoisted_5 = { style: {"width":"100%","display":"flex","gap":"10px"} }
 const _hoisted_6 = { class: "msg-avatar" }
-const _hoisted_7 = ["src"]
+const _hoisted_7 = ["src", "onError"]
 const _hoisted_8 = { key: 1 }
 const _hoisted_9 = { class: "msg-body" }
 const _hoisted_10 = {
@@ -845,12 +847,14 @@ function render(_ctx, _cache) {
                 }, [
                   _createElementVNode("div", _hoisted_5, [
                     _createElementVNode("div", _hoisted_6, [
-                      (m.author_avatar)
+                      (m.author_avatar && !_ctx.isImgFailed(m.author_avatar))
                         ? (_openBlock(), _createElementBlock("img", {
                             key: 0,
                             src: m.author_avatar,
-                            style: {"width":"100%","height":"100%","border-radius":"50%","object-fit":"cover"}
-                          }, null, 8 /* PROPS */, _hoisted_7))
+                            alt: "",
+                            style: {"width":"100%","height":"100%","border-radius":"50%","object-fit":"cover"},
+                            onError: $event => (_ctx.retryImg($event, 2, ()=>{ _ctx.markImgFailed(m.author_avatar) }))
+                          }, null, 40 /* PROPS, NEED_HYDRATION */, _hoisted_7))
                         : (_openBlock(), _createElementBlock("span", _hoisted_8, _toDisplayString((m.author_nickname||'?')[0]), 1 /* TEXT */))
                     ]),
                     _createElementVNode("div", _hoisted_9, [
@@ -934,7 +938,7 @@ window.__YXQ_PAGES__['reported_messages'] = render;
 })();
 
 (function () {
-const { resolveComponent: _resolveComponent, createVNode: _createVNode, createTextVNode: _createTextVNode, createElementVNode: _createElementVNode, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, toDisplayString: _toDisplayString, renderList: _renderList, Fragment: _Fragment, withModifiers: _withModifiers, normalizeClass: _normalizeClass, vModelText: _vModelText, withKeys: _withKeys, withDirectives: _withDirectives, withCtx: _withCtx } = Vue;
+const { resolveComponent: _resolveComponent, createVNode: _createVNode, createTextVNode: _createTextVNode, withModifiers: _withModifiers, withKeys: _withKeys, createElementVNode: _createElementVNode, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, toDisplayString: _toDisplayString, renderList: _renderList, Fragment: _Fragment, normalizeClass: _normalizeClass, vModelText: _vModelText, withDirectives: _withDirectives, withCtx: _withCtx } = Vue;
 const _hoisted_1 = {
   key: "message_thread",
   class: "thread-page"
@@ -963,7 +967,7 @@ const _hoisted_12 = { key: 2 }
 const _hoisted_13 = ["data-thread-mid", "onClick"]
 const _hoisted_14 = { class: "msg-head" }
 const _hoisted_15 = ["onClick"]
-const _hoisted_16 = ["src"]
+const _hoisted_16 = ["src", "onError"]
 const _hoisted_17 = {
   key: 1,
   class: "msg-avatar-sm-fallback"
@@ -980,7 +984,7 @@ const _hoisted_26 = ["onClick"]
 const _hoisted_27 = ["data-thread-mid", "onClick"]
 const _hoisted_28 = { class: "msg-head" }
 const _hoisted_29 = ["onClick"]
-const _hoisted_30 = ["src"]
+const _hoisted_30 = ["src", "onError"]
 const _hoisted_31 = {
   key: 1,
   class: "msg-avatar-sm-fallback"
@@ -1022,29 +1026,36 @@ function render(_ctx, _cache) {
   return (_openBlock(), _createElementBlock("div", _hoisted_1, [
     _createElementVNode("div", {
       class: "back-nav",
-      onClick: _cache[0] || (_cache[0] = (...args) => (_ctx.handleBack && _ctx.handleBack(...args)))
+      role: "button",
+      tabindex: "0",
+      onClick: _cache[0] || (_cache[0] = (...args) => (_ctx.handleBack && _ctx.handleBack(...args))),
+      onKeydown: [
+        _cache[1] || (_cache[1] = _withKeys(_withModifiers((...args) => (_ctx.handleBack && _ctx.handleBack(...args)), ["prevent"]), ["enter"])),
+        _cache[2] || (_cache[2] = _withKeys(_withModifiers((...args) => (_ctx.handleBack && _ctx.handleBack(...args)), ["prevent"]), ["space"]))
+      ]
     }, [
       _createVNode(_component_van_icon, { name: "arrow-left" }),
       _createTextVNode(" 返回 ")
-    ]),
+    ], 32 /* NEED_HYDRATION */),
     (_ctx.messageThread)
       ? (_openBlock(), _createElementBlock("div", _hoisted_2, [
           _createElementVNode("div", _hoisted_3, [
             _createElementVNode("div", {
               class: "thread-avatar",
-              onClick: _cache[1] || (_cache[1] = $event => (_ctx.openUserDetailFromPage(_ctx.messageThread.target_ref, 'message_thread')))
+              onClick: _cache[4] || (_cache[4] = $event => (_ctx.openUserDetailFromPage(_ctx.messageThread.target_ref, 'message_thread')))
             }, [
-              (_ctx.messageThread.target_avatar)
+              (_ctx.messageThread.target_avatar && !_ctx.isImgFailed(_ctx.messageThread.target_avatar))
                 ? (_openBlock(), _createElementBlock("img", {
                     key: 0,
                     src: _ctx.messageThread.target_avatar,
-                    alt: ""
-                  }, null, 8 /* PROPS */, _hoisted_4))
+                    alt: "",
+                    onError: _cache[3] || (_cache[3] = $event => (_ctx.retryImg($event, 2, ()=>{ _ctx.markImgFailed(_ctx.messageThread.target_avatar) })))
+                  }, null, 40 /* PROPS, NEED_HYDRATION */, _hoisted_4))
                 : (_openBlock(), _createElementBlock("span", _hoisted_5, _toDisplayString((_ctx.messageThread.target_name || '?')[0]), 1 /* TEXT */))
             ]),
             _createElementVNode("div", {
               class: "thread-head-main",
-              onClick: _cache[2] || (_cache[2] = $event => (_ctx.openUserDetailFromPage(_ctx.messageThread.target_ref, 'message_thread')))
+              onClick: _cache[5] || (_cache[5] = $event => (_ctx.openUserDetailFromPage(_ctx.messageThread.target_ref, 'message_thread')))
             }, [
               _createElementVNode("div", _hoisted_6, _toDisplayString(_ctx.messageThread.target_name), 1 /* TEXT */),
               _createElementVNode("div", _hoisted_7, [
@@ -1057,7 +1068,7 @@ function render(_ctx, _cache) {
             _createElementVNode("button", {
               type: "button",
               class: "thread-profile-btn",
-              onClick: _cache[3] || (_cache[3] = $event => (_ctx.openUserDetailFromPage(_ctx.messageThread.target_ref, 'message_thread')))
+              onClick: _cache[6] || (_cache[6] = $event => (_ctx.openUserDetailFromPage(_ctx.messageThread.target_ref, 'message_thread')))
             }, "资料")
           ]),
           _createElementVNode("div", _hoisted_9, [
@@ -1081,12 +1092,13 @@ function render(_ctx, _cache) {
                               class: "msg-avatar-sm msg-avatar-click",
                               onClick: _withModifiers($event => (_ctx.openUserDetailFromPage(m.author_openid, 'message_thread')), ["stop"])
                             }, [
-                              (m.author_avatar)
+                              (m.author_avatar && !_ctx.isImgFailed(m.author_avatar))
                                 ? (_openBlock(), _createElementBlock("img", {
                                     key: 0,
                                     src: m.author_avatar,
-                                    alt: ""
-                                  }, null, 8 /* PROPS */, _hoisted_16))
+                                    alt: "",
+                                    onError: $event => (_ctx.retryImg($event, 2, ()=>{ _ctx.markImgFailed(m.author_avatar) }))
+                                  }, null, 40 /* PROPS, NEED_HYDRATION */, _hoisted_16))
                                 : (_openBlock(), _createElementBlock("span", _hoisted_17, _toDisplayString((m.author_nickname || '?')[0]), 1 /* TEXT */))
                             ], 8 /* PROPS */, _hoisted_15),
                             _createElementVNode("span", _hoisted_18, [
@@ -1131,12 +1143,13 @@ function render(_ctx, _cache) {
                                 class: "msg-avatar-sm msg-avatar-click",
                                 onClick: _withModifiers($event => (_ctx.openUserDetailFromPage(r.author_openid, 'message_thread')), ["stop"])
                               }, [
-                                (r.author_avatar)
+                                (r.author_avatar && !_ctx.isImgFailed(r.author_avatar))
                                   ? (_openBlock(), _createElementBlock("img", {
                                       key: 0,
                                       src: r.author_avatar,
-                                      alt: ""
-                                    }, null, 8 /* PROPS */, _hoisted_30))
+                                      alt: "",
+                                      onError: $event => (_ctx.retryImg($event, 2, ()=>{ _ctx.markImgFailed(r.author_avatar) }))
+                                    }, null, 40 /* PROPS, NEED_HYDRATION */, _hoisted_30))
                                   : (_openBlock(), _createElementBlock("span", _hoisted_31, _toDisplayString((r.author_nickname || '?')[0]), 1 /* TEXT */))
                               ], 8 /* PROPS */, _hoisted_29),
                               _createElementVNode("span", _hoisted_32, [
@@ -1193,18 +1206,18 @@ function render(_ctx, _cache) {
                 _createElementVNode("span", null, "正在回复 " + _toDisplayString(_ctx.threadReplyTarget.author_nickname), 1 /* TEXT */),
                 _createElementVNode("span", {
                   class: "msg-reply-cancel",
-                  onClick: _cache[4] || (_cache[4] = (...args) => (_ctx.cancelThreadReply && _ctx.cancelThreadReply(...args)))
+                  onClick: _cache[7] || (_cache[7] = (...args) => (_ctx.cancelThreadReply && _ctx.cancelThreadReply(...args)))
                 }, "取消")
               ]))
             : _createCommentVNode("v-if", true),
           (!_ctx.messageThread.target_is_self || _ctx.threadReplyTarget)
             ? (_openBlock(), _createElementBlock("div", _hoisted_45, [
                 _withDirectives(_createElementVNode("input", {
-                  "onUpdate:modelValue": _cache[5] || (_cache[5] = $event => ((_ctx.threadText) = $event)),
+                  "onUpdate:modelValue": _cache[8] || (_cache[8] = $event => ((_ctx.threadText) = $event)),
                   class: "thread-input",
                   maxlength: "500",
                   placeholder: _ctx.threadReplyTarget ? '回复 ' + _ctx.threadReplyTarget.author_nickname + '：' : '写留言…',
-                  onKeyup: _cache[6] || (_cache[6] = _withKeys((...args) => (_ctx.sendThreadMessage && _ctx.sendThreadMessage(...args)), ["enter"]))
+                  onKeyup: _cache[9] || (_cache[9] = _withKeys((...args) => (_ctx.sendThreadMessage && _ctx.sendThreadMessage(...args)), ["enter"]))
                 }, null, 40 /* PROPS, NEED_HYDRATION */, _hoisted_46), [
                   [_vModelText, _ctx.threadText]
                 ]),
@@ -1212,7 +1225,7 @@ function render(_ctx, _cache) {
                   type: "button",
                   class: "msg-send",
                   disabled: !_ctx.threadText.trim() || _ctx.threadSending,
-                  onClick: _cache[7] || (_cache[7] = (...args) => (_ctx.sendThreadMessage && _ctx.sendThreadMessage(...args)))
+                  onClick: _cache[10] || (_cache[10] = (...args) => (_ctx.sendThreadMessage && _ctx.sendThreadMessage(...args)))
                 }, _toDisplayString(_ctx.threadSending ? '发送中…' : '发送'), 9 /* TEXT, PROPS */, _hoisted_47)
               ]))
             : _createCommentVNode("v-if", true)

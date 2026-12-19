@@ -31,12 +31,12 @@
     <div v-else-if="!candidates.length" style="text-align:center; padding:60px 20px;">
       <div style="font-size:44px; margin-bottom:12px;">🌸</div>
       <div style="font-size:16px; color:#323233;">暂时还没有可选的 TA</div>
-      <div style="font-size:13px; color:#969799; margin-top:8px;">对方报名（或现场签到）后就会出现在这里</div>
+      <div style="font-size:13px; color:var(--yxq-muted-ink); margin-top:8px;">对方报名（或现场签到）后就会出现在这里</div>
     </div>
     <template v-else>
       <div class="section-title">可选{{ myGender==='男性' ? '女生' : '男生' }}（点击添加到志愿）</div>
       <div v-if="!visibleCandidates.length" style="text-align:center; padding:40px 20px;">
-        <div style="font-size:15px; color:#969799;">没有找到匹配的人</div>
+        <div style="font-size:15px; color:var(--yxq-muted-ink);">没有找到匹配的人</div>
         <van-button plain type="primary" color="#ff6b81" size="small" style="margin-top:12px;" @click="candidateQuery=''">清空搜索</van-button>
       </div>
       <div v-else v-for="c in visibleCandidates" :key="c.openid"

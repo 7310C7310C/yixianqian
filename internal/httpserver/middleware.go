@@ -57,10 +57,14 @@ func securityPolicy(path string) string {
 func securityPolicyWithQuery(path string, query url.Values) string {
 	frameAncestors := "'none'"
 	if embeddablePage(path, query) {
-		// 账号安全页、管理台与活动管理 native SPA 由用户端 SPA 以同源 iframe 内嵌；
-		// 只放宽 framing，其他 CSP 指令保持严格。
+		// 账号安全页、管理台由用户端 SPA 以同源 iframe 内嵌；只放宽 framing，
+		// 其他 CSP 指令保持严格。native_admin 在 /app handler 校验管理员后另行放宽。
 		frameAncestors = "'self'"
 	}
+	return securityPolicyForPath(path, frameAncestors)
+}
+
+func securityPolicyForPath(path, frameAncestors string) string {
 	if path == "/" || path == "/app" {
 		return "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors " + frameAncestors + "; " +
 			"img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; " +
@@ -80,14 +84,10 @@ func securityPolicyWithQuery(path string, query url.Values) string {
 // same-origin iframe. Keeping the allowlist narrow avoids weakening clickjacking
 // protection for the rest of the app.
 //
-// 活动管理按 PM 决定复用 v1 原版 SPA：管理台 iframe 内的
-// /app?native_admin=1&p=group_admin 只对同源 iframe 放宽 framing；
-// 普通 / 与 /app 仍保持 frame-ancestors 'none' / X-Frame-Options: DENY。
-func embeddablePage(path string, query url.Values) bool {
-	if path == "/password" || path == "/admin" || strings.HasPrefix(path, "/admin/") {
-		return true
-	}
-	return path == "/app" && query.Get("native_admin") == "1"
+// /app?native_admin=1 不能只凭 query 放宽：query 由客户端控制，普通用户也能带。
+// 该路径保持严格 framing，由 handleLegacyApp 在认证并确认管理员角色后再放宽。
+func embeddablePage(path string, _ url.Values) bool {
+	return path == "/password" || path == "/admin" || strings.HasPrefix(path, "/admin/")
 }
 
 func frameOptions(path string) string {
@@ -247,7 +247,8 @@ func markPrivateNoStore(h http.Header) {
 func (a *App) withSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
-		if strings.HasPrefix(path, "/static/") || path == "/healthz" || path == "/favicon.ico" {
+		if strings.HasPrefix(path, "/static/") || path == "/healthz" || path == "/readyz" ||
+			path == "/favicon.ico" || path == "/robots.txt" {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -379,7 +380,7 @@ func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 // temporary password still has to be replaced.
 func passwordChangePathAllowed(path string) bool {
 	switch path {
-	case "/password", "/logout", "/healthz", "/favicon.ico", "/legacy/api/password":
+	case "/password", "/logout", "/healthz", "/readyz", "/favicon.ico", "/robots.txt", "/legacy/api/password":
 		return true
 	}
 	return strings.HasPrefix(path, "/static/")

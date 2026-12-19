@@ -168,7 +168,9 @@ func TestIntegrationIDCardBackfillUniqueness(t *testing.T) {
 	}
 	resp = putJSON(t, secondClient, "/legacy/api/profile", secondClient.csrfCookie(), map[string]any{"身份证号": id})
 	body := readBody(t, resp)
-	if resp.StatusCode != http.StatusConflict || !strings.Contains(body, "id_card_taken") {
+	if resp.StatusCode != http.StatusConflict || !strings.Contains(body, accountConflictCode) ||
+		!strings.Contains(body, "提交的信息与已有账号冲突") ||
+		strings.Contains(body, "id_card_taken") || strings.Contains(body, "此身份证号已被其他账号使用") {
 		t.Fatalf("duplicate status=%d body=%s", resp.StatusCode, body)
 	}
 }

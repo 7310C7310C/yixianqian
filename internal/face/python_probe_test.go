@@ -149,3 +149,50 @@ func TestPythonProbeNotExecutableIsUnavailable(t *testing.T) {
 		t.Fatalf("error leaked command path: %v", err)
 	}
 }
+
+func TestPythonProbeEnvIsMinimal(t *testing.T) {
+	outPath := filepath.Join(t.TempDir(), "probe.env")
+	secrets := map[string]string{
+		"DATABASE_URL":         "postgres://user:topsecret@db/x",
+		"PII_SECRET":           "pii-secret-value-123",
+		"SESSION_SECRET":       "session-secret-value-123",
+		"TENCENT_SECRET_ID":    "AKIDsecret",
+		"TENCENT_SECRET_KEY":   "tencent-secret-value",
+		"R2_SECRET_ACCESS_KEY": "r2-secret-value",
+		"CSRF_SECRET":          "csrf-secret-value",
+	}
+	for key, value := range secrets {
+		t.Setenv(key, value)
+	}
+	t.Setenv("FACE_MODEL_PATH", "/opt/models/face.onnx")
+	quoted := "'" + strings.ReplaceAll(outPath, "'", `'\''`) + "'"
+	body := "env > " + quoted + "\n" +
+		`printf '%s\n' '{"has_face":false,"center":null,"box":null,"width":10,"height":10}'`
+	script := writeProbeScript(t, body)
+	probe, err := NewPythonProbe(script, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	probe.ModelPath = "/opt/models/face.onnx"
+	if _, err := probe.Probe(context.Background(), "/tmp/photo.jpg"); err != nil {
+		t.Fatalf("probe: %v", err)
+	}
+	raw, err := os.ReadFile(outPath)
+	if err != nil {
+		t.Fatalf("read probe env: %v", err)
+	}
+	envText := string(raw)
+	for _, want := range []string{"PATH=", "PYTHONDONTWRITEBYTECODE=1", "LANG=C", "FACE_MODEL_PATH=/opt/models/face.onnx"} {
+		if !strings.Contains(envText, want) {
+			t.Fatalf("probe env missing %q:\n%s", want, envText)
+		}
+	}
+	for key, value := range secrets {
+		if strings.Contains(envText, key+"=") || strings.Contains(envText, value) {
+			t.Fatalf("probe env leaked %s:\n%s", key, envText)
+		}
+	}
+	if strings.Contains(envText, "HOME=") {
+		t.Fatalf("probe env should not inherit HOME:\n%s", envText)
+	}
+}

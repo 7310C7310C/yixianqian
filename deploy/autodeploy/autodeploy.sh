@@ -13,9 +13,10 @@
 #
 # 环境变量覆盖仅用于测试/排障（生产默认值即可）：
 #   YXQ_DEPLOY_ROOT, YXQ_SRC_DIR, YXQ_LOG_FILE, YXQ_LOCK_FILE, YXQ_HEALTH_URL,
-#   YXQ_REPO, YXQ_BRANCH, YXQ_SERVICE, YXQ_SERVICE_USER, YXQ_MIN_FREE_MB,
-#   YXQ_HEALTH_TIMEOUT, YXQ_FAIL_BACKOFF, YXQ_MISSING_GRACE, YXQ_REQUIRED_JOBS,
-#   YXQ_REQUIRE_DOCS, YXQ_REQUIRE_REVIEW, YXQ_SIMULATE_CI（仅 --dry-run）。
+#   YXQ_REPO, YXQ_BRANCH, YXQ_SERVICE, YXQ_SERVICE_USER, YXQ_BIN_OWNER,
+#   YXQ_MIN_FREE_MB, YXQ_HEALTH_TIMEOUT, YXQ_FAIL_BACKOFF, YXQ_MISSING_GRACE,
+#   YXQ_REQUIRED_JOBS, YXQ_REQUIRE_DOCS, YXQ_REQUIRE_REVIEW,
+#   YXQ_SIMULATE_CI（仅 --dry-run）, YXQ_PII_MARKER, YXQ_PII_ROTATING。
 # 脚本不读取、不打印任何密钥；staging.env 由 systemd 注入 app，与本脚本无关。
 
 set -Eeuo pipefail
@@ -47,7 +48,12 @@ GOFMT_BIN=${YXQ_GOFMT_BIN:-gofmt}
 PG_DUMP_BIN=${YXQ_PG_DUMP:-pg_dump}
 PSQL_BIN=${YXQ_PSQL:-psql}
 PII_MARKER_FILE=${YXQ_PII_MARKER:-$ROOT/.pii_rotated}
+PII_ROTATING_FILE=${YXQ_PII_ROTATING:-$ROOT/.pii_rotating}
+BIN_OWNER=${YXQ_BIN_OWNER:-root:root}
 PII_ROTATED=0
+PII_ROTATE_NEEDED=0
+FAILURE_RECORDED=0
+ARM_FAILURE=0
 
 DRY_RUN=0
 FORCE=0
@@ -75,30 +81,6 @@ load_env_file() {
   done <"$ENV_FILE" || { set +a; return 1; }
   set +a
   return 0
-}
-
-# pii_marker_state is the persistent counterpart of PII_ROTATED. It is safe
-# to call after load_env_file; a missing table (pre-0015) means "not rotated".
-pii_marker_state() {
-  # 0 = rotated, 1 = confirmed not rotated, 2 = unknown (fail closed).
-  # A local marker survives a DB outage.
-  [[ -f "$PII_MARKER_FILE" ]] && return 0
-  [[ -n ${DATABASE_URL:-} ]] || return 2
-  local table_exists has_row svc
-  svc=$(mktemp /tmp/yxq-pg.XXXXXX) || return 2
-  write_pg_service "$svc" || { rm -f "$svc"; return 2; }
-  table_exists=$(PGSERVICEFILE="$svc" PGSERVICE=yxq "$PSQL_BIN" -Atc \
-    "SELECT to_regclass('pii_rotation') IS NOT NULL" 2>/dev/null) || { rm -f "$svc"; return 2; }
-  if [[ $table_exists != t ]]; then
-    # Table missing = migration 0015 not applied = definitely not rotated.
-    rm -f "$svc"
-    return 1
-  fi
-  has_row=$(PGSERVICEFILE="$svc" PGSERVICE=yxq "$PSQL_BIN" -Atc \
-    "SELECT EXISTS (SELECT 1 FROM pii_rotation)" 2>/dev/null) || { rm -f "$svc"; return 2; }
-  rm -f "$svc"
-  [[ $has_row == t ]] && return 0
-  return 1
 }
 
 # maintenance_dsn rewrites the service DSN (user=yxq) to root for the
@@ -225,10 +207,28 @@ write_marker() {
 }
 
 record_failure() {
+  FAILURE_RECORDED=1
   printf '%s %s %s\n' "$REMOTE" "$(date +%s)" "$1" >"$ROOT/autodeploy.failed"
 }
 
 clear_failure() { rm -f "$ROOT/autodeploy.failed"; }
+
+# 超时/信号/异常退出时清掉未完成的 .next 与临时文件，避免留下半成品；
+# 已显式 record_failure 的路径不覆盖原因。
+cleanup_partials() {
+  local rc=$?
+  rm -f "$BIN"/*.next "$ROOT/.deployed.sha.tmp" "$ROOT"/backups/.pg_service.* 2>/dev/null || true
+  if (( rc != 0 && DRY_RUN == 0 && ARM_FAILURE == 1 && FAILURE_RECORDED == 0 )); then
+    record_failure "异常退出（rc=$rc）"
+  fi
+}
+on_signal() {
+  log "收到信号 $1，清理未完成构建并退出"
+  exit "$2"
+}
+trap cleanup_partials EXIT
+trap 'on_signal TERM 143' TERM
+trap 'on_signal INT 130' INT
 
 # 最近一次失败是否属于同一 SHA 且在退避窗口内。
 failure_backoff_active() {
@@ -344,12 +344,17 @@ check_gate() {
   # CI workflow 的 paths-ignore 跳过 docs-only push。若 tip 是 docs-only，
   # 用最近一个 code commit 的 CI run，避免白等 10 分钟直到 MISSING_GRACE。
   if ! commit_has_code "$ci_sha"; then
-    if ! ci_sha=$(latest_code_commit "$REMOTE" "$DEPLOYED"); then
+    if ci_sha=$(latest_code_commit "$REMOTE" "$DEPLOYED"); then
+      log "CI 闸门：tip $SHORT 是 docs-only，改用 code commit ${ci_sha:0:7}"
+    elif ci_sha=$(latest_code_commit "$REMOTE"); then
+      # 纯 docs-only 部署：DEPLOYED 已是最近 code commit，CI 未再触发；
+      # 复核最近 code commit 的历史 CI，Docs 仍查当前 tip（docs.yml 每次 push 必跑）。
+      log "CI 闸门：tip $SHORT 是 docs-only，沿用最近 code commit ${ci_sha:0:7}"
+    else
       GATE=fail
       GATE_REASON="tip $SHORT 是 docs-only，且找不到 code commit"
       return 0
     fi
-    log "CI 闸门：tip $SHORT 是 docs-only，改用 code commit ${ci_sha:0:7}"
   fi
   wf=$(workflow_state CI "$ci_sha")
   IFS='|' read -r ci GATE_REASON rid <<<"$wf"
@@ -390,10 +395,8 @@ check_gate() {
   if ((DOCS_CHANGED == 1 || REQUIRE_DOCS == 1)); then
     local docs_state docs_reason docs_sha=$REMOTE
     IFS='|' read -r docs_state docs_reason _ <<<"$(workflow_state Docs "$docs_sha")"
-    if [[ $docs_state == missing && $ci_sha != "$REMOTE" ]]; then
-      IFS='|' read -r docs_state docs_reason _ <<<"$(workflow_state Docs "$ci_sha")"
-      docs_sha=$ci_sha
-    fi
+    # Docs 始终校验当前 tip；docs-only 时即使旧 code commit 的 Docs 是 green，
+    # 也不能回退查询旧 sha（否则 tip Docs missing/failed 会被旧 run 绕过）。
     case "$docs_state" in
       ok)
         GATE=ok
@@ -429,11 +432,11 @@ check_gate() {
 }
 
 rollback() {
-  local marker_state
-  if pii_marker_state; then marker_state=0; else marker_state=$?; fi
-  if [[ ${PII_ROTATED:-0} == 1 ]] || [[ $marker_state == 0 ]] ||
-     { [[ $marker_state == 2 ]] && [[ -n ${PII_SECRET:-} ]]; }; then
-    log "拒绝回滚：PII 已完成轮换或无法确认轮换状态，旧二进制无法识别新 hash；请恢复备份或修好新二进制"
+  # 只有本次进程完成过轮换（PII_ROTATED=1）或轮换进行中标记仍在时才拒绝
+  # 回滚；永久 .pii_rotated 仅作信息记录，不再阻断回滚到上一版 post-split
+  # 二进制（否则一次健康轮换后所有未来回滚都被永久拒绝）。
+  if [[ ${PII_ROTATED:-0} == 1 ]] || [[ -f $PII_ROTATING_FILE ]]; then
+    log "拒绝回滚：PII 轮换进行中或本次已完成，旧二进制无法识别新 hash；请修好新二进制或从 $ROOT/backups 恢复"
     return 1
   fi
   log "开始回滚：用 server.prev 覆盖 server 并重启 $SERVICE"
@@ -465,13 +468,14 @@ has_reviewed_by() {
     | grep -qiE '^Reviewed-By:[[:space:]]*[^[:space:]]+'
 }
 
-# 单个提交是否含非 docs 文件变更（docs/*、*.md、.team/* 视为 docs-only）。
+# 单个提交是否含非 docs 文件变更（与 ci.yml paths-ignore 对齐：docs/*、*.md
+# 才视为 docs-only；.team/* 仍算代码提交，需评审/CI）。
 commit_has_code() {
   local sha=$1 f
   while IFS= read -r f; do
     [[ -n $f ]] || continue
     case "$f" in
-      docs/*|*.md|.team/*) ;;
+      docs/*|*.md) ;;
       *) return 0 ;;
     esac
   done < <(git -C "$SRC" -c safe.directory="$SRC" diff-tree --no-commit-id --name-only -r -m "$sha" 2>/dev/null)
@@ -520,10 +524,10 @@ print_plan() {
   log "  2) $GO_BIN generate ./...（生成 web/static/**/*.br）"
   log "  3) $GOFMT_BIN -l .（必须为空）+ $GO_BIN vet ./..."
   log "  4) build server/migrate/piirotate → bin/*.next（version=staging-$SHORT；运维 binary 不构建，按需 make ops-build）"
-  log "  5) cp bin/server bin/server.prev；mv bin/server.next bin/server；chown $SVC_USER:$SVC_USER；chmod 755"
-  log "  6) 先跑 bin/migrate（+ PII_SECRET 时 bin/piirotate），失败不 restart"
-  log "  7) systemctl restart $SERVICE"
-  log "  8) 轮询 $HEALTH_URL 等待 version=staging-$SHORT（最多 ${HEALTH_TIMEOUT}s）"
+  log "  5) cp bin/server bin/server.prev；mv bin/server.next bin/server；chown $BIN_OWNER；chmod 755（bin 目录 root 只读）"
+  log "  6) PII_SECRET 时先 piirotate.next -dry-run：rotate=0 跳过停服/备份/轮换；>0 才 stop→pg_dump→migrate→piirotate→start"
+  log "  7) 非轮换分支：先跑 bin/migrate，再 systemctl restart；失败不切换/回滚"
+  log "  8) 轮询 $HEALTH_URL 等待 version=staging-$SHORT（最多 ${HEALTH_TIMEOUT}s）；成功后清 .pii_rotating"
   log "  9) 成功写 deployed.sha；失败 cp server.prev → server 并重启回滚，不写 deployed.sha"
   log "DRY-RUN 结束：共 $count 个变更文件，无任何实际动作"
 }
@@ -555,6 +559,7 @@ main() {
     log "测试模式：把 origin/$BRANCH 当作 $REMOTE"
   fi
   SHORT=${REMOTE:0:7}
+  ARM_FAILURE=1
 
   local DEPLOYED=""
   if [[ -f $ROOT/deployed.sha ]]; then
@@ -599,7 +604,7 @@ main() {
     [[ -n $f ]] || continue
     count=$((count + 1))
     case "$f" in
-      docs/*|*.md|.team/*) DOCS_CHANGED=1 ;;
+      docs/*|*.md) DOCS_CHANGED=1 ;;
       *) CODE_CHANGED=1 ;;
     esac
   done <<<"$CHANGED"
@@ -607,7 +612,22 @@ main() {
   log "待部署：$SHORT（已部署 ${DEPLOYED:0:7}${DEPLOYED:+…}），变更 $count 个文件：code=$CODE_CHANGED docs=$DOCS_CHANGED"
 
   if ((CODE_CHANGED == 0)); then
-    log "变更仅含 docs/*、*.md、.team/*：只更新 deployed.sha，不构建不重启"
+    log "变更仅含 docs/*、*.md（docs-only）：仍需通过 CI+Docs 闸门，不构建不重启"
+    check_gate
+    case "$GATE" in
+      ok) log "CI 闸门通过：$GATE_REASON" ;;
+      wait)
+        log "CI 闸门未就绪：$GATE_REASON；等待下一轮"
+        exit 0
+        ;;
+      *)
+        log "CI 闸门失败：$GATE_REASON；不更新 deployed.sha（已记录，${FAIL_BACKOFF}s 内不重试）"
+        if ((DRY_RUN == 0)); then
+          record_failure "CI: $GATE_REASON"
+        fi
+        exit 1
+        ;;
+    esac
     if ((DRY_RUN == 1)); then
       log "DRY-RUN：将写入 deployed.sha=$REMOTE（docs-only）"
     else
@@ -728,8 +748,8 @@ main() {
     fi
   done
 
-  if ! chown "$SVC_USER:$SVC_USER" "$BIN"/*.next || ! chmod 755 "$BIN"/*.next; then
-    log "设置 bin 权限失败，不切换"
+  if ! chown "$BIN_OWNER" "$BIN" "$BIN"/*.next || ! chmod 755 "$BIN" "$BIN"/*.next; then
+    log "设置 bin 权限失败（$BIN_OWNER，755），不切换"
     rm -f "$BIN"/*.next
     record_failure "chown/chmod"
     exit 1
@@ -761,6 +781,26 @@ main() {
   DATABASE_URL=$(maintenance_dsn "$DATABASE_URL")
   export DATABASE_URL
 
+  # 切换前先看还有没有需要轮换的行：已全部轮换（rotate=0）时走普通
+  # migrate→restart，不再每次部署都停服+全库 pg_dump。dry-run 失败或输出
+  # 不符合预期一律 fail closed，不切换二进制。
+  PII_ROTATE_NEEDED=0
+  if [[ -n ${PII_SECRET:-} ]]; then
+    local dry_out
+    if ! dry_out=$("$BIN/piirotate.next" -dry-run 2>&1); then
+      log "PII 轮换 dry-run 失败，不切换：$dry_out"
+      record_failure "piirotate dry-run"
+      exit 1
+    fi
+    if [[ ! $dry_out =~ piirotate:[[:space:]]+dry-run[[:space:]]+rotate=([0-9]+)[[:space:]]+already=([0-9]+) ]]; then
+      log "PII 轮换 dry-run 输出不符合预期，不切换（fail-closed）：$dry_out"
+      record_failure "piirotate dry-run 输出异常"
+      exit 1
+    fi
+    PII_ROTATE_NEEDED=${BASH_REMATCH[1]}
+    log "PII 轮换预检：rotate=${PII_ROTATE_NEEDED} already=${BASH_REMATCH[2]}"
+  fi
+
   log "切换二进制并重启 $SERVICE"
   mv -f "$BIN/server.next" "$BIN/server"
   for app in migrate piirotate; do
@@ -769,7 +809,7 @@ main() {
 
   # AUTO_MIGRATE=false 后，schema 变更必须先于新二进制启动。迁移只前滚；
   # 失败就不切换（旧二进制仍在跑，additive migration 通常兼容）。
-  if [[ -n ${PII_SECRET:-} ]]; then
+  if [[ -n ${PII_SECRET:-} && ${PII_ROTATE_NEEDED:-0} -gt 0 ]]; then
     # Rotating while the old binary is still serving creates a window where
     # old code writes legacy hashes into a new-hash table. Stop first, take a
     # consistent backup, rotate in one transaction, then start only the new
@@ -806,6 +846,15 @@ main() {
       record_failure "migrate"
       exit 1
     fi
+    # 只有 stop→pg_dump→migrate 全部成功、真正要执行轮换前才写「轮换进行中」
+    # 标记；此前任何失败都允许自动回滚旧二进制并重启（marker 不存在）。
+    if ! (umask 077 && : >"$PII_ROTATING_FILE"); then
+      log "创建轮换进行中标记失败，不轮换"
+      rollback || true
+      record_failure "pii rotating marker"
+      exit 1
+    fi
+    log "已写入轮换进行中标记 $PII_ROTATING_FILE（新二进制健康后删除）"
     log "运行 PII 轮换（$BIN/piirotate）"
     if ! "$BIN/piirotate"; then
       log "PII 轮换失败，重启旧二进制（事务已回滚）"
@@ -823,7 +872,11 @@ main() {
       exit 1
     fi
   else
-    log "未设置 PII_SECRET：跳过轮换，仅运行迁移"
+    if [[ -n ${PII_SECRET:-} ]]; then
+      log "PII 轮换预检 rotate=0：跳过停止服务/备份/轮换，仅运行迁移并重启"
+    else
+      log "未设置 PII_SECRET：跳过轮换，仅运行迁移"
+    fi
     if ! "$BIN/migrate"; then
       log "迁移失败，回滚二进制"
       rollback || true
@@ -852,6 +905,7 @@ main() {
     exit 1
   fi
 
+  rm -f "$PII_ROTATING_FILE" 2>/dev/null || true
   write_marker "$REMOTE"
   clear_failure
   log "部署成功：$SHORT（version=$VERSION，healthz ok）"

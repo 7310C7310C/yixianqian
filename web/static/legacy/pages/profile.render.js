@@ -7,7 +7,7 @@ if (typeof Vue === 'undefined') {
 }
 
 (function () {
-const { createElementVNode: _createElementVNode, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, toDisplayString: _toDisplayString, createTextVNode: _createTextVNode, Fragment: _Fragment, resolveComponent: _resolveComponent, createVNode: _createVNode, normalizeClass: _normalizeClass, withCtx: _withCtx, createBlock: _createBlock, createStaticVNode: _createStaticVNode } = Vue;
+const { createElementVNode: _createElementVNode, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, withModifiers: _withModifiers, withKeys: _withKeys, toDisplayString: _toDisplayString, createTextVNode: _createTextVNode, Fragment: _Fragment, resolveComponent: _resolveComponent, createVNode: _createVNode, normalizeClass: _normalizeClass, withCtx: _withCtx, createBlock: _createBlock, createStaticVNode: _createStaticVNode } = Vue;
 const _hoisted_1 = {
   key: "profile",
   style: {"padding":"0"}
@@ -60,7 +60,7 @@ const _hoisted_30 = /*#__PURE__*/_createElementVNode("span", { class: "row-label
 const _hoisted_31 = /*#__PURE__*/_createElementVNode("div", { class: "profile-card-divider" }, null, -1 /* HOISTED */)
 const _hoisted_32 = /*#__PURE__*/_createElementVNode("span", {
   class: "row-label",
-  style: {"color":"#969799","font-size":"13px","line-height":"1.5"}
+  style: {"color":"var(--yxq-muted-ink)","font-size":"13px","line-height":"1.5"}
 }, "🛍️ 麦穗能换「实名喜欢」名额、「优先报名」名额、「心愿名额」、「红娘人工推荐」", -1 /* HOISTED */)
 const _hoisted_33 = {
   key: 1,
@@ -112,20 +112,26 @@ function render(_ctx, _cache) {
     _createElementVNode("div", _hoisted_2, [
       _createElementVNode("div", {
         class: "theme-toggle",
+        role: "button",
+        tabindex: "0",
         onClick: _cache[0] || (_cache[0] = (...args) => (_ctx.toggleTheme && _ctx.toggleTheme(...args))),
+        onKeydown: [
+          _cache[1] || (_cache[1] = _withKeys(_withModifiers((...args) => (_ctx.toggleTheme && _ctx.toggleTheme(...args)), ["prevent"]), ["enter"])),
+          _cache[2] || (_cache[2] = _withKeys(_withModifiers((...args) => (_ctx.toggleTheme && _ctx.toggleTheme(...args)), ["prevent"]), ["space"]))
+        ],
         "aria-label": _ctx.isDark ? '切换日间模式' : '切换夜间模式'
       }, [
         (!_ctx.isDark)
           ? (_openBlock(), _createElementBlock("svg", _hoisted_4, _hoisted_14))
           : (_openBlock(), _createElementBlock("svg", _hoisted_15, _hoisted_18))
-      ], 8 /* PROPS */, _hoisted_3),
+      ], 40 /* PROPS, NEED_HYDRATION */, _hoisted_3),
       _createElementVNode("div", _hoisted_19, [
         (_ctx.user.photo)
           ? (_openBlock(), _createElementBlock("img", {
               key: 0,
               src: _ctx.user.photo,
               alt: "",
-              onError: _cache[1] || (_cache[1] = $event => (_ctx.retryImg($event, 2, ()=>{_ctx.user.photo=''})))
+              onError: _cache[3] || (_cache[3] = $event => (_ctx.retryImg($event, 2, ()=>{_ctx.user.photo=''})))
             }, null, 40 /* PROPS, NEED_HYDRATION */, _hoisted_20))
           : (_openBlock(), _createElementBlock(_Fragment, { key: 1 }, [
               _createTextVNode(_toDisplayString(_ctx.user.gender==='男性' ? '👨' : '👩'), 1 /* TEXT */)
@@ -138,14 +144,20 @@ function render(_ctx, _cache) {
           : (_openBlock(), _createElementBlock("span", {
               key: 1,
               class: _normalizeClass(["role-pill", _ctx.accountStatusLabel === '已脱单' ? 'role-pill-hidden' : '']),
-              onClick: _cache[2] || (_cache[2] = (...args) => (_ctx.toggleAccountStatus && _ctx.toggleAccountStatus(...args)))
+              role: "button",
+              tabindex: "0",
+              onClick: _cache[4] || (_cache[4] = (...args) => (_ctx.toggleAccountStatus && _ctx.toggleAccountStatus(...args))),
+              onKeydown: [
+                _cache[5] || (_cache[5] = _withKeys(_withModifiers((...args) => (_ctx.toggleAccountStatus && _ctx.toggleAccountStatus(...args)), ["prevent"]), ["enter"])),
+                _cache[6] || (_cache[6] = _withKeys(_withModifiers((...args) => (_ctx.toggleAccountStatus && _ctx.toggleAccountStatus(...args)), ["prevent"]), ["space"]))
+              ]
             }, [
               _createTextVNode(_toDisplayString(_ctx.accountStatusLabel), 1 /* TEXT */),
               _createVNode(_component_van_icon, {
                 name: "arrow",
                 style: {"margin-left":"4px","font-size":"11px","vertical-align":"middle"}
               })
-            ], 2 /* CLASS */))
+            ], 34 /* CLASS, NEED_HYDRATION */))
       ])
     ]),
     (!_ctx.isObserver)
@@ -155,7 +167,13 @@ function render(_ctx, _cache) {
             _createElementVNode("div", {
               class: "profile-card-row",
               style: {"cursor":"pointer"},
-              onClick: _cache[3] || (_cache[3] = (...args) => (_ctx.openPoints && _ctx.openPoints(...args)))
+              role: "button",
+              tabindex: "0",
+              onClick: _cache[7] || (_cache[7] = (...args) => (_ctx.openPoints && _ctx.openPoints(...args))),
+              onKeydown: [
+                _cache[8] || (_cache[8] = _withKeys(_withModifiers((...args) => (_ctx.openPoints && _ctx.openPoints(...args)), ["prevent"]), ["enter"])),
+                _cache[9] || (_cache[9] = _withKeys(_withModifiers((...args) => (_ctx.openPoints && _ctx.openPoints(...args)), ["prevent"]), ["space"]))
+              ]
             }, [
               _hoisted_27,
               _createElementVNode("span", _hoisted_28, _toDisplayString(_ctx.pointsBalance) + " 穗", 1 /* TEXT */),
@@ -163,31 +181,43 @@ function render(_ctx, _cache) {
                 name: "arrow",
                 color: "#c8c9cc"
               })
-            ]),
+            ], 32 /* NEED_HYDRATION */),
             _hoisted_29,
             _createElementVNode("div", {
               class: "profile-card-row",
               style: {"cursor":"pointer"},
-              onClick: _cache[4] || (_cache[4] = $event => (_ctx.showInviteDialog=true))
+              role: "button",
+              tabindex: "0",
+              onClick: _cache[10] || (_cache[10] = $event => (_ctx.showInviteDialog=true)),
+              onKeydown: [
+                _cache[11] || (_cache[11] = _withKeys(_withModifiers($event => (_ctx.showInviteDialog=true), ["prevent"]), ["enter"])),
+                _cache[12] || (_cache[12] = _withKeys(_withModifiers($event => (_ctx.showInviteDialog=true), ["prevent"]), ["space"]))
+              ]
             }, [
               _hoisted_30,
               _createVNode(_component_van_icon, {
                 name: "arrow",
                 color: "#c8c9cc"
               })
-            ]),
+            ], 32 /* NEED_HYDRATION */),
             _hoisted_31,
             _createElementVNode("div", {
               class: "profile-card-row",
               style: {"cursor":"pointer"},
-              onClick: _cache[5] || (_cache[5] = (...args) => (_ctx.openPointsRules && _ctx.openPointsRules(...args)))
+              role: "button",
+              tabindex: "0",
+              onClick: _cache[13] || (_cache[13] = (...args) => (_ctx.openPointsRules && _ctx.openPointsRules(...args))),
+              onKeydown: [
+                _cache[14] || (_cache[14] = _withKeys(_withModifiers((...args) => (_ctx.openPointsRules && _ctx.openPointsRules(...args)), ["prevent"]), ["enter"])),
+                _cache[15] || (_cache[15] = _withKeys(_withModifiers((...args) => (_ctx.openPointsRules && _ctx.openPointsRules(...args)), ["prevent"]), ["space"]))
+              ]
             }, [
               _hoisted_32,
               _createVNode(_component_van_icon, {
                 name: "arrow",
                 color: "#c8c9cc"
               })
-            ])
+            ], 32 /* NEED_HYDRATION */)
           ])
         ]))
       : _createCommentVNode("v-if", true),
@@ -694,8 +724,9 @@ function render(_ctx, _cache) {
               ? (_openBlock(), _createElementBlock("img", {
                   key: 0,
                   src: _ctx.profileData.photo,
-                  alt: ""
-                }, null, 8 /* PROPS */, _hoisted_5))
+                  alt: "",
+                  onError: _cache[1] || (_cache[1] = $event => (_ctx.retryImg($event, 2, ()=>{ _ctx.profileData.photo='' })))
+                }, null, 40 /* PROPS, NEED_HYDRATION */, _hoisted_5))
               : (_openBlock(), _createElementBlock("div", _hoisted_6, _toDisplayString(_ctx.profileData.gender==='男性' ? '👨' : '👩'), 1 /* TEXT */))
           ]),
           (_ctx.profileData.nickname)
@@ -941,7 +972,7 @@ window.__YXQ_PAGES__['profile_detail'] = render;
 })();
 
 (function () {
-const { resolveComponent: _resolveComponent, createVNode: _createVNode, createTextVNode: _createTextVNode, createElementVNode: _createElementVNode, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, renderList: _renderList, Fragment: _Fragment, withModifiers: _withModifiers, withKeys: _withKeys, toDisplayString: _toDisplayString, createBlock: _createBlock, vModelSelect: _vModelSelect, withDirectives: _withDirectives, normalizeClass: _normalizeClass, withCtx: _withCtx } = Vue;
+const { resolveComponent: _resolveComponent, createVNode: _createVNode, createTextVNode: _createTextVNode, withModifiers: _withModifiers, withKeys: _withKeys, createElementVNode: _createElementVNode, openBlock: _openBlock, createElementBlock: _createElementBlock, createCommentVNode: _createCommentVNode, renderList: _renderList, Fragment: _Fragment, toDisplayString: _toDisplayString, createBlock: _createBlock, vModelSelect: _vModelSelect, withDirectives: _withDirectives, normalizeClass: _normalizeClass, withCtx: _withCtx } = Vue;
 const _hoisted_1 = { key: "profile_edit" }
 const _hoisted_2 = { class: "profile-detail" }
 const _hoisted_3 = {
@@ -968,7 +999,7 @@ const _hoisted_11 = {
   key: 0,
   class: "edit-photo-cover"
 }
-const _hoisted_12 = ["onClick"]
+const _hoisted_12 = ["onClick", "onKeydown"]
 const _hoisted_13 = { key: 0 }
 const _hoisted_14 = { key: 1 }
 const _hoisted_15 = { key: 2 }
@@ -979,7 +1010,7 @@ const _hoisted_17 = {
 }
 const _hoisted_18 = {
   key: 2,
-  style: {"color":"#969799","font-size":"12px","padding":"0 16px 10px","line-height":"1.6"}
+  style: {"color":"var(--yxq-muted-ink)","font-size":"12px","padding":"0 16px 10px","line-height":"1.6"}
 }
 const _hoisted_19 = {
   key: 3,
@@ -1006,8 +1037,8 @@ const _hoisted_33 = {
   key: 1,
   style: {"flex-basis":"100%","color":"#ee0a24","font-size":"12px","padding":"4px 0 0","line-height":"1.6"}
 }
-const _hoisted_34 = ["onClick"]
-const _hoisted_35 = ["onClick"]
+const _hoisted_34 = ["onClick", "onKeydown"]
+const _hoisted_35 = ["onClick", "onKeydown"]
 const _hoisted_36 = {
   key: 6,
   style: {"flex-basis":"100%","color":"#ee0a24","font-size":"12px","padding":"0 16px 10px","line-height":"1.6"}
@@ -1016,11 +1047,11 @@ const _hoisted_37 = { style: {"padding":"20px 16px"} }
 const _hoisted_38 = { class: "picker-header" }
 const _hoisted_39 = { style: {"font-weight":"600"} }
 const _hoisted_40 = { class: "picker-options" }
-const _hoisted_41 = ["onClick"]
+const _hoisted_41 = ["onClick", "onKeydown"]
 const _hoisted_42 = { class: "picker-header" }
 const _hoisted_43 = { style: {"font-weight":"600"} }
 const _hoisted_44 = { class: "multi-options" }
-const _hoisted_45 = ["onClick"]
+const _hoisted_45 = ["onClick", "onKeydown"]
 
 function render(_ctx, _cache) {
   const _component_van_icon = _resolveComponent("van-icon")
@@ -1031,11 +1062,17 @@ function render(_ctx, _cache) {
   return (_openBlock(), _createElementBlock("div", _hoisted_1, [
     _createElementVNode("div", {
       class: "back-nav",
-      onClick: _cache[0] || (_cache[0] = (...args) => (_ctx.handleBack && _ctx.handleBack(...args)))
+      role: "button",
+      tabindex: "0",
+      onClick: _cache[0] || (_cache[0] = (...args) => (_ctx.handleBack && _ctx.handleBack(...args))),
+      onKeydown: [
+        _cache[1] || (_cache[1] = _withKeys(_withModifiers((...args) => (_ctx.handleBack && _ctx.handleBack(...args)), ["prevent"]), ["enter"])),
+        _cache[2] || (_cache[2] = _withKeys(_withModifiers((...args) => (_ctx.handleBack && _ctx.handleBack(...args)), ["prevent"]), ["space"]))
+      ]
     }, [
       _createVNode(_component_van_icon, { name: "arrow-left" }),
       _createTextVNode(" 返回 ")
-    ]),
+    ], 32 /* NEED_HYDRATION */),
     _createElementVNode("div", _hoisted_2, [
       (!_ctx.isObserver)
         ? (_openBlock(), _createElementBlock("div", _hoisted_3, "除姓名、圣名、生日外，其它资料均可修改；手机号是登录账号，修改需验证当前密码"))
@@ -1050,8 +1087,9 @@ function render(_ctx, _cache) {
                 }, [
                   _createElementVNode("img", {
                     src: p,
-                    alt: ""
-                  }, null, 8 /* PROPS */, _hoisted_7),
+                    alt: "",
+                    onError: _cache[3] || (_cache[3] = $event => (_ctx.retryImg($event, 2, ()=>{ $event.target.style.visibility='hidden' })))
+                  }, null, 40 /* PROPS, NEED_HYDRATION */, _hoisted_7),
                   _createElementVNode("div", {
                     class: "edit-photo-del",
                     role: "button",
@@ -1065,8 +1103,14 @@ function render(_ctx, _cache) {
                     : (_openBlock(), _createElementBlock("div", {
                         key: 1,
                         class: "edit-photo-setcover",
-                        onClick: _withModifiers($event => (_ctx.setCover(i)), ["stop"])
-                      }, "设为封面", 8 /* PROPS */, _hoisted_12))
+                        role: "button",
+                        tabindex: "0",
+                        onClick: _withModifiers($event => (_ctx.setCover(i)), ["stop"]),
+                        onKeydown: [
+                          _withKeys(_withModifiers($event => (_ctx.setCover(i)), ["stop","prevent"]), ["enter"]),
+                          _withKeys(_withModifiers($event => (_ctx.setCover(i)), ["stop","prevent"]), ["space"])
+                        ]
+                      }, "设为封面", 40 /* PROPS, NEED_HYDRATION */, _hoisted_12))
                 ]))
               }), 128 /* KEYED_FRAGMENT */))
             ]),
@@ -1074,7 +1118,13 @@ function render(_ctx, _cache) {
               ? (_openBlock(), _createElementBlock("div", {
                   key: 0,
                   class: "edit-photo-add-btn",
-                  onClick: _cache[1] || (_cache[1] = (...args) => (_ctx.pickPhoto && _ctx.pickPhoto(...args)))
+                  role: "button",
+                  tabindex: "0",
+                  onClick: _cache[4] || (_cache[4] = (...args) => (_ctx.pickPhoto && _ctx.pickPhoto(...args))),
+                  onKeydown: [
+                    _cache[5] || (_cache[5] = _withKeys(_withModifiers((...args) => (_ctx.pickPhoto && _ctx.pickPhoto(...args)), ["prevent"]), ["enter"])),
+                    _cache[6] || (_cache[6] = _withKeys(_withModifiers((...args) => (_ctx.pickPhoto && _ctx.pickPhoto(...args)), ["prevent"]), ["space"]))
+                  ]
                 }, [
                   _createVNode(_component_van_icon, { name: "plus" }),
                   (!_ctx.uploadingPhoto)
@@ -1084,7 +1134,7 @@ function render(_ctx, _cache) {
                       : (_ctx.uploadStage==='upload')
                         ? (_openBlock(), _createElementBlock("span", _hoisted_15, "上传中 " + _toDisplayString(_ctx.uploadProgress) + "%", 1 /* TEXT */))
                         : (_openBlock(), _createElementBlock("span", _hoisted_16, "处理中…"))
-                ]))
+                ], 32 /* NEED_HYDRATION */))
               : (_openBlock(), _createElementBlock("div", _hoisted_17, "最多上传 9 张")),
             (_ctx.faceChecking)
               ? (_openBlock(), _createElementBlock("div", _hoisted_18, "照片检测中…"))
@@ -1096,7 +1146,7 @@ function render(_ctx, _cache) {
               type: "file",
               accept: "image/*",
               style: {"display":"none"},
-              onChange: _cache[2] || (_cache[2] = (...args) => (_ctx.onPhotoChange && _ctx.onPhotoChange(...args)))
+              onChange: _cache[7] || (_cache[7] = (...args) => (_ctx.onPhotoChange && _ctx.onPhotoChange(...args)))
             }, null, 544 /* NEED_HYDRATION, NEED_PATCH */),
             _hoisted_20
           ]))
@@ -1203,24 +1253,36 @@ function render(_ctx, _cache) {
                       ? (_openBlock(), _createElementBlock("div", {
                           key: 4,
                           class: "edit-picker",
-                          onClick: $event => (_ctx.openPicker(f))
+                          role: "button",
+                          tabindex: "0",
+                          onClick: $event => (_ctx.openPicker(f)),
+                          onKeydown: [
+                            _withKeys(_withModifiers($event => (_ctx.openPicker(f)), ["prevent"]), ["enter"]),
+                            _withKeys(_withModifiers($event => (_ctx.openPicker(f)), ["prevent"]), ["space"])
+                          ]
                         }, [
                           _createElementVNode("span", {
                             class: _normalizeClass(f.value ? '' : 'placeholder')
                           }, _toDisplayString(f.value || '请选择'), 3 /* TEXT, CLASS */),
                           _createVNode(_component_van_icon, { name: "arrow" })
-                        ], 8 /* PROPS */, _hoisted_34))
+                        ], 40 /* PROPS, NEED_HYDRATION */, _hoisted_34))
                       : (f.type==='multi')
                         ? (_openBlock(), _createElementBlock("div", {
                             key: 5,
                             class: "edit-picker",
-                            onClick: $event => (_ctx.openMultiPicker(f))
+                            role: "button",
+                            tabindex: "0",
+                            onClick: $event => (_ctx.openMultiPicker(f)),
+                            onKeydown: [
+                              _withKeys(_withModifiers($event => (_ctx.openMultiPicker(f)), ["prevent"]), ["enter"]),
+                              _withKeys(_withModifiers($event => (_ctx.openMultiPicker(f)), ["prevent"]), ["space"])
+                            ]
                           }, [
                             _createElementVNode("span", {
                               class: _normalizeClass((f.value && f.value.length) ? '' : 'placeholder')
                             }, _toDisplayString((f.value && f.value.length) ? f.value.join('、') : '请选择（可多选）'), 3 /* TEXT, CLASS */),
                             _createVNode(_component_van_icon, { name: "arrow" })
-                          ], 8 /* PROPS */, _hoisted_35))
+                          ], 40 /* PROPS, NEED_HYDRATION */, _hoisted_35))
                         : _createCommentVNode("v-if", true),
             (f.field==='身份证号' && f.hint)
               ? (_openBlock(), _createElementBlock("div", _hoisted_36, _toDisplayString(f.hint), 1 /* TEXT */))
@@ -1245,28 +1307,46 @@ function render(_ctx, _cache) {
     ]),
     _createVNode(_component_van_popup, {
       show: _ctx.showSelectPopup,
-      "onUpdate:show": _cache[5] || (_cache[5] = $event => ((_ctx.showSelectPopup) = $event)),
+      "onUpdate:show": _cache[14] || (_cache[14] = $event => ((_ctx.showSelectPopup) = $event)),
       position: "bottom",
       round: ""
     }, {
       default: _withCtx(() => [
         _createElementVNode("div", _hoisted_38, [
           _createElementVNode("span", {
-            onClick: _cache[3] || (_cache[3] = $event => (_ctx.showSelectPopup=false))
-          }, "取消"),
+            role: "button",
+            tabindex: "0",
+            onClick: _cache[8] || (_cache[8] = $event => (_ctx.showSelectPopup=false)),
+            onKeydown: [
+              _cache[9] || (_cache[9] = _withKeys(_withModifiers($event => (_ctx.showSelectPopup=false), ["prevent"]), ["enter"])),
+              _cache[10] || (_cache[10] = _withKeys(_withModifiers($event => (_ctx.showSelectPopup=false), ["prevent"]), ["space"]))
+            ]
+          }, "取消", 32 /* NEED_HYDRATION */),
           _createElementVNode("span", _hoisted_39, _toDisplayString(_ctx.pickerField ? _ctx.pickerField.label : ''), 1 /* TEXT */),
           _createElementVNode("span", {
-            style: {"color":"#ff6b81"},
-            onClick: _cache[4] || (_cache[4] = (...args) => (_ctx.clearPickerField && _ctx.clearPickerField(...args)))
-          }, "清除")
+            style: {"color":"var(--yxq-brand-text)"},
+            role: "button",
+            tabindex: "0",
+            onClick: _cache[11] || (_cache[11] = (...args) => (_ctx.clearPickerField && _ctx.clearPickerField(...args))),
+            onKeydown: [
+              _cache[12] || (_cache[12] = _withKeys(_withModifiers((...args) => (_ctx.clearPickerField && _ctx.clearPickerField(...args)), ["prevent"]), ["enter"])),
+              _cache[13] || (_cache[13] = _withKeys(_withModifiers((...args) => (_ctx.clearPickerField && _ctx.clearPickerField(...args)), ["prevent"]), ["space"]))
+            ]
+          }, "清除", 32 /* NEED_HYDRATION */)
         ]),
         _createElementVNode("div", _hoisted_40, [
           (_openBlock(true), _createElementBlock(_Fragment, null, _renderList((_ctx.pickerField ? (_ctx.pickerField.options || []) : []), (opt) => {
             return (_openBlock(), _createElementBlock("div", {
               key: opt,
               class: _normalizeClass(["picker-option", {active: _ctx.pickerField && _ctx.pickerField.value===opt}]),
-              onClick: $event => (_ctx.pickSelect(opt))
-            }, _toDisplayString(opt), 11 /* TEXT, CLASS, PROPS */, _hoisted_41))
+              role: "button",
+              tabindex: "0",
+              onClick: $event => (_ctx.pickSelect(opt)),
+              onKeydown: [
+                _withKeys(_withModifiers($event => (_ctx.pickSelect(opt)), ["prevent"]), ["enter"]),
+                _withKeys(_withModifiers($event => (_ctx.pickSelect(opt)), ["prevent"]), ["space"])
+              ]
+            }, _toDisplayString(opt), 43 /* TEXT, CLASS, PROPS, NEED_HYDRATION */, _hoisted_41))
           }), 128 /* KEYED_FRAGMENT */))
         ])
       ]),
@@ -1274,28 +1354,46 @@ function render(_ctx, _cache) {
     }, 8 /* PROPS */, ["show"]),
     _createVNode(_component_van_popup, {
       show: _ctx.showMultiPopup,
-      "onUpdate:show": _cache[8] || (_cache[8] = $event => ((_ctx.showMultiPopup) = $event)),
+      "onUpdate:show": _cache[21] || (_cache[21] = $event => ((_ctx.showMultiPopup) = $event)),
       position: "bottom",
       round: ""
     }, {
       default: _withCtx(() => [
         _createElementVNode("div", _hoisted_42, [
           _createElementVNode("span", {
-            onClick: _cache[6] || (_cache[6] = $event => (_ctx.showMultiPopup=false))
-          }, "取消"),
+            role: "button",
+            tabindex: "0",
+            onClick: _cache[15] || (_cache[15] = $event => (_ctx.showMultiPopup=false)),
+            onKeydown: [
+              _cache[16] || (_cache[16] = _withKeys(_withModifiers($event => (_ctx.showMultiPopup=false), ["prevent"]), ["enter"])),
+              _cache[17] || (_cache[17] = _withKeys(_withModifiers($event => (_ctx.showMultiPopup=false), ["prevent"]), ["space"]))
+            ]
+          }, "取消", 32 /* NEED_HYDRATION */),
           _createElementVNode("span", _hoisted_43, _toDisplayString(_ctx.pickerField ? _ctx.pickerField.label : ''), 1 /* TEXT */),
           _createElementVNode("span", {
-            style: {"color":"#ff6b81"},
-            onClick: _cache[7] || (_cache[7] = $event => (_ctx.showMultiPopup=false))
-          }, "确定")
+            style: {"color":"var(--yxq-brand-text)"},
+            role: "button",
+            tabindex: "0",
+            onClick: _cache[18] || (_cache[18] = $event => (_ctx.showMultiPopup=false)),
+            onKeydown: [
+              _cache[19] || (_cache[19] = _withKeys(_withModifiers($event => (_ctx.showMultiPopup=false), ["prevent"]), ["enter"])),
+              _cache[20] || (_cache[20] = _withKeys(_withModifiers($event => (_ctx.showMultiPopup=false), ["prevent"]), ["space"]))
+            ]
+          }, "确定", 32 /* NEED_HYDRATION */)
         ]),
         _createElementVNode("div", _hoisted_44, [
           (_openBlock(true), _createElementBlock(_Fragment, null, _renderList((_ctx.pickerField ? (_ctx.pickerField.options || []) : []), (opt) => {
             return (_openBlock(), _createElementBlock("div", {
               key: opt,
               class: _normalizeClass(["multi-option", {active: _ctx.pickerField && _ctx.pickerField.value && _ctx.pickerField.value.includes(opt)}]),
-              onClick: $event => (_ctx.toggleMulti(opt))
-            }, _toDisplayString(opt), 11 /* TEXT, CLASS, PROPS */, _hoisted_45))
+              role: "button",
+              tabindex: "0",
+              onClick: $event => (_ctx.toggleMulti(opt)),
+              onKeydown: [
+                _withKeys(_withModifiers($event => (_ctx.toggleMulti(opt)), ["prevent"]), ["enter"]),
+                _withKeys(_withModifiers($event => (_ctx.toggleMulti(opt)), ["prevent"]), ["space"])
+              ]
+            }, _toDisplayString(opt), 43 /* TEXT, CLASS, PROPS, NEED_HYDRATION */, _hoisted_45))
           }), 128 /* KEYED_FRAGMENT */))
         ])
       ]),
@@ -1386,7 +1484,7 @@ function render(_ctx, _cache) {
           _createVNode(_component_van_button, {
             round: "",
             size: "small",
-            style: {"background":"#fff","border":"1px solid #fff","color":"#ff6b81"},
+            style: {"background":"#fff","border":"1px solid #fff","color":"var(--yxq-brand-ink, #cc304e)"},
             onClick: _ctx.openRedeemPanel
           }, {
             default: _withCtx(() => [
